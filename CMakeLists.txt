@@ -133,6 +133,7 @@ add_library(AscensionProgress STATIC
     include/Ascension/Progress/System.h
     include/Ascension/Progress/Inventory.h
     include/Ascension/Progress/RunSave.h
+    include/Ascension/Progress/TownVisit.h
     include/Ascension/Progress/Vitals.h
     include/Ascension/Progress/DebugRun.h
 )

@@ -88,7 +88,8 @@ DeedDef TitleDeed(TitleSenseWhen when, std::string_view id)
 }
 
 SensePick PickSenseLine(const TitleSenseLine& line, std::span<const TitleFact> facts,
-                        const SystemState& state, std::string_view classId, i32 level)
+                        const SystemState& state, std::string_view classId, i32 level,
+                        const TitleRemark& remark)
 {
     SensePick pick;
     const bool needsName = HasToken(line.Line, "{title.name}");
@@ -100,6 +101,9 @@ SensePick PickSenseLine(const TitleSenseLine& line, std::span<const TitleFact> f
     }
     const TitleFact* fact = nullptr;
     if (line.When == TitleSenseWhen::Equipped || line.When == TitleSenseWhen::Owned) {
+        // A worn title is opt-in. An owned title is not sight, and stays available.
+        if (line.When == TitleSenseWhen::Equipped && !remark.SeesTitles)
+            return pick;
         if (!DeedHolds(state, classId, level, TitleDeed(line.When, line.TitleId)))
             return pick;
         fact = FactWithId(facts, line.TitleId);
@@ -108,6 +112,13 @@ SensePick PickSenseLine(const TitleSenseLine& line, std::span<const TitleFact> f
         // A fact marked equipped with no slot is not being worn. The ledger's
         // equipped list has no such row; this is a query that never placed it.
         if (line.When == TitleSenseWhen::Equipped && fact->Slot < 0)
+            return pick;
+    } else if (line.When == TitleSenseWhen::Heard) {
+        if (!HeardFlagHeld(remark.NpcId, line.TitleId, remark.Flags))
+            return pick;
+        fact = FactWithId(facts, line.TitleId);
+        // The flag outlives the worn title. A line with no token does not need the fact.
+        if (needsFact && fact == nullptr)
             return pick;
     } else if (line.When == TitleSenseWhen::Deed) {
         if (!DeedHolds(state, classId, level, line.WhenDeed))
@@ -118,7 +129,16 @@ SensePick PickSenseLine(const TitleSenseLine& line, std::span<const TitleFact> f
             fact = ProminentWorn(facts, needsName);
         if (needsFact && fact == nullptr)
             return pick;
-    } else if (line.When == TitleSenseWhen::AnyEquipped || line.When == TitleSenseWhen::Fallback) {
+    } else if (line.When == TitleSenseWhen::AnyEquipped) {
+        if (!remark.SeesTitles)
+            return pick;
+        fact = ProminentWorn(facts, needsName);
+        if (fact == nullptr)
+            return pick;
+    } else if (line.When == TitleSenseWhen::Fallback) {
+        // A token names the worn title, so that fallback is sight and stays opt-in.
+        if (needsFact && !remark.SeesTitles)
+            return pick;
         fact = ProminentWorn(facts, needsName);
         if (fact == nullptr)
             return pick;
@@ -367,12 +387,54 @@ void TalkBoxLines(std::string_view line, i32 width, std::vector<std::string>& ou
     }
 }
 
+std::string HeardFlag(std::string_view npcId, std::string_view titleId)
+{
+    std::string flag;
+    flag.reserve(6 + npcId.size() + titleId.size() + 1);
+    flag.append("heard.");
+    flag.append(npcId);
+    flag.push_back('.');
+    flag.append(titleId);
+    return flag;
+}
+
+bool HeardFlagHeld(std::string_view npcId, std::string_view titleId, std::span<const std::string> flags)
+{
+    if (npcId.empty() || titleId.empty())
+        return false;
+    const std::string flag = HeardFlag(npcId, titleId);
+    for (const std::string& held : flags) {
+        if (held == flag)
+            return true;
+    }
+    return false;
+}
+
+void ApplyTownRumors(std::span<const DialogueDef> talks, std::span<const std::string> equipped,
+                     f32 townSeconds, std::vector<std::string>& flags)
+{
+    if (!(townSeconds >= 0.0f))
+        return;
+    std::vector<std::string> gained;
+    for (const DialogueDef& talk : talks) {
+        if (!talk.HearsRumors() || townSeconds < talk.HearsAfterSeconds)
+            continue;
+        for (const std::string& titleId : equipped) {
+            if (titleId.empty())
+                continue;
+            gained.push_back(HeardFlag(talk.Id, titleId));
+        }
+    }
+    TalkApplySets(gained, flags);
+}
+
 TitleSenseMatch ResolveTitleSense(const TitleSense& sense, std::span<const TitleFact> facts,
-                                    const SystemState& state, std::string_view classId, i32 level)
+                                    const SystemState& state, std::string_view classId, i32 level,
+                                    const TitleRemark& remark)
 {
     TitleSenseMatch match;
     for (const TitleSenseLine& line : sense.Lines) {
-        const SensePick pick = PickSenseLine(line, facts, state, classId, level);
+        const SensePick pick = PickSenseLine(line, facts, state, classId, level, remark);
         if (!pick.Match)
             continue;
         std::string spoken;
@@ -387,10 +449,11 @@ TitleSenseMatch ResolveTitleSense(const TitleSense& sense, std::span<const Title
     return match;
 }
 
-TitleSenseMatch ResolveTitleSense(const TitleSense& sense, std::span<const TitleFact> facts)
+TitleSenseMatch ResolveTitleSense(const TitleSense& sense, std::span<const TitleFact> facts,
+                                  const TitleRemark& remark)
 {
     const SystemState state = FactsState(facts);
-    return ResolveTitleSense(sense, facts, state, {}, 1);
+    return ResolveTitleSense(sense, facts, state, {}, 1, remark);
 }
 
 } // namespace Ascension

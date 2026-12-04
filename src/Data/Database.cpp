@@ -3022,7 +3022,8 @@ bool ReadTitleSenseLine(const Json& entry, const Parsed& parsed, TitleSenseLine&
     }
     std::string unknown;
     if (!AllowKeys(entry,
-                   {"line", "titleEquipped", "titleOwned", "anyTitleEquipped", "fallback", "when"},
+                   {"line", "titleEquipped", "titleOwned", "titleHeard", "anyTitleEquipped",
+                    "fallback", "when"},
                    unknown)) {
         error = "unknown field " + Quote(unknown);
         return false;
@@ -3033,14 +3034,16 @@ bool ReadTitleSenseLine(const Json& entry, const Parsed& parsed, TitleSenseLine&
         return false;
     const bool equipped = entry.contains("titleEquipped");
     const bool owned = entry.contains("titleOwned");
+    const bool heard = entry.contains("titleHeard");
     const bool anyWorn = entry.contains("anyTitleEquipped");
     const bool fallback = entry.contains("fallback");
     const bool when = entry.contains("when");
     const int conditions = static_cast<int>(equipped) + static_cast<int>(owned) +
-                           static_cast<int>(anyWorn) + static_cast<int>(fallback) +
-                           static_cast<int>(when);
+                           static_cast<int>(heard) + static_cast<int>(anyWorn) +
+                           static_cast<int>(fallback) + static_cast<int>(when);
     if (conditions != 1) {
-        error = "needs one of titleEquipped, titleOwned, anyTitleEquipped, when, or fallback";
+        error = "needs one of titleEquipped, titleOwned, titleHeard, anyTitleEquipped, when, or "
+                "fallback";
         return false;
     }
     if (when) {
@@ -3053,20 +3056,30 @@ bool ReadTitleSenseLine(const Json& entry, const Parsed& parsed, TitleSenseLine&
         line.When = TitleSenseWhen::Deed;
         return true;
     }
-    if (equipped || owned) {
-        const char* key = equipped ? "titleEquipped" : "titleOwned";
+    if (equipped || owned || heard) {
+        const char* key = equipped ? "titleEquipped" : (owned ? "titleOwned" : "titleHeard");
         if (!entry[key].is_string()) {
             error = std::string("'") + key + "' must be a title id";
             return false;
         }
         line.TitleId = entry[key].get<std::string>();
-        line.When = equipped ? TitleSenseWhen::Equipped : TitleSenseWhen::Owned;
+        if (equipped)
+            line.When = TitleSenseWhen::Equipped;
+        else if (owned)
+            line.When = TitleSenseWhen::Owned;
+        else
+            line.When = TitleSenseWhen::Heard;
         if (!IsId(line.TitleId)) {
             error = std::string("'") + key + "' must be a title id";
             return false;
         }
         if (FindId(parsed.Titles, line.TitleId) == nullptr) {
             error = "title " + Quote(line.TitleId) + " does not exist";
+            return false;
+        }
+        // A rumor hints. It does not print the title's name or description.
+        if (heard && line.Line.find('{') != std::string::npos) {
+            error = "a titleHeard line cannot name the title";
             return false;
         }
         return true;
@@ -3130,6 +3143,30 @@ bool ReadTitleSense(const Json& body, const Parsed& parsed, TitleSense& sense, s
     return true;
 }
 
+// Missing key leaves the NPC silent about rumors. A present value is seconds, zero or more.
+bool ReadHearsAfter(const Json& body, f32& seconds, std::string& error)
+{
+    seconds = -1.0f;
+    const auto it = body.find("hearsAfterSeconds");
+    if (it == body.end())
+        return true;
+    if (!it->is_number()) {
+        error = "'hearsAfterSeconds' must be a number";
+        return false;
+    }
+    const double number = it->get<double>();
+    if (!std::isfinite(number)) {
+        error = "'hearsAfterSeconds' must be a number";
+        return false;
+    }
+    if (number < 0.0 || number > 1000000.0) {
+        error = "'hearsAfterSeconds' must be between 0 and 1000000";
+        return false;
+    }
+    seconds = static_cast<f32>(number);
+    return true;
+}
+
 bool LoadDialogueFile(const Json& root, const std::string& stem, Parsed& parsed, std::string& error)
 {
     const auto body = root.find("dialogue");
@@ -3138,7 +3175,10 @@ bool LoadDialogueFile(const Json& root, const std::string& stem, Parsed& parsed,
         return false;
     }
     std::string unknown;
-    if (!AllowKeys(*body, {"id", "name", "portrait", "titleSense", "nodes"}, unknown)) {
+    if (!AllowKeys(*body,
+                   {"id", "name", "portrait", "seesTitles", "hearsAfterSeconds", "titleSense",
+                    "nodes"},
+                   unknown)) {
         error = "unknown field " + Quote(unknown);
         return false;
     }
@@ -3170,8 +3210,28 @@ bool LoadDialogueFile(const Json& root, const std::string& stem, Parsed& parsed,
         error = "'portrait' must be letters, digits and _, starting with a letter";
         return false;
     }
+    if (!OptionalBool(*body, "seesTitles", talk.SeesTitles, error))
+        return false;
+    if (!ReadHearsAfter(*body, talk.HearsAfterSeconds, error))
+        return false;
+    if (talk.SeesTitles && talk.HearsAfterSeconds >= 0.0f) {
+        error = "seesTitles and hearsAfterSeconds cannot both be set";
+        return false;
+    }
     if (!ReadTitleSense(*body, parsed, talk.Sense, error))
         return false;
+    if (!talk.SeesTitles) {
+        for (const TitleSenseLine& line : talk.Sense.Lines) {
+            if (line.When == TitleSenseWhen::Equipped) {
+                error = "titleEquipped needs seesTitles";
+                return false;
+            }
+            if (line.When == TitleSenseWhen::AnyEquipped) {
+                error = "anyTitleEquipped needs seesTitles";
+                return false;
+            }
+        }
+    }
     const auto nodes = body->find("nodes");
     if (nodes == body->end() || !nodes->is_array()) {
         error = "'nodes' must be a list";

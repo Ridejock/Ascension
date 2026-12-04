@@ -2,39 +2,36 @@
   "dialogue": {
     "id": "bram",
     "name": "Bram",
+    "hearsAfterSeconds": 60,
     "titleSense": {
       "lines": [
         {
-          "titleEquipped": "wolf_cull",
-          "line": "One wolf, and the ash does/not hide the count."
+          "titleHeard": "wolf_cull",
+          "line": "The ash does not hide what/the east road already counted."
         },
         {
-          "titleEquipped": "beast_hunter",
-          "line": "The hollow knows a hunter/when it smells one."
+          "titleHeard": "beast_hunter",
+          "line": "The hollow has smelled you coming./I heard it on the wind."
         },
         {
-          "titleEquipped": "crusher",
+          "titleHeard": "crusher",
           "line": "The hollow heard the/heavy ones. So did I."
         },
         {
-          "titleEquipped": "warden",
-          "line": "You set a guard and/kept it. The pit noticed."
+          "titleHeard": "warden",
+          "line": "Someone held a line out there./The pit noticed. I heard."
         },
         {
-          "titleEquipped": "mender",
-          "line": "The ash does not close/a wound. You did."
+          "titleHeard": "mender",
+          "line": "The ash does not close a wound./I heard you did."
         },
         {
-          "titleEquipped": "unscathed",
-          "line": "You came out of the hollow/with none of it on you."
+          "titleHeard": "unscathed",
+          "line": "They say you came out of the/hollow with none of it on you."
         },
         {
-          "titleEquipped": "runner",
-          "line": "You left before the pit/was quiet. The path is still there."
-        },
-        {
-          "anyTitleEquipped": true,
-          "line": "The fire has noticed what/you are wearing."
+          "titleHeard": "runner",
+          "line": "Word is you left before the/pit was quiet. The path is still there."
         }
       ]
     },
