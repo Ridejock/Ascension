@@ -13,6 +13,8 @@
 #include "Ascension/Data/Database.h"
 #include "Ascension/Data/Talk.h"
 #include "Ascension/Progress/Hero.h"
+#include "Ascension/Progress/RunSave.h"
+#include "Ascension/Progress/TownVisit.h"
 #include "Check.h"
 
 namespace {
@@ -544,9 +546,11 @@ TitleSenseLine SenseLine(TitleSenseWhen when, const char* id, const char* text)
     return line;
 }
 
-TitleSenseMatch Hear(const TitleSense& sense, const std::vector<TitleFact>& facts)
+TitleSenseMatch Hear(const TitleSense& sense, const std::vector<TitleFact>& facts, bool seesTitles = true)
 {
-    return ResolveTitleSense(sense, facts);
+    TitleRemark remark;
+    remark.SeesTitles = seesTitles;
+    return ResolveTitleSense(sense, facts, remark);
 }
 
 void TestTitleConditions()
@@ -684,6 +688,51 @@ void TestTitleConditions()
         Check(match.Spoken && match.Line == "Nothing is written." && match.TitleId.empty(),
               "a fallback with no title token is the else");
     }
+    {
+        const std::vector<TitleFact> facts{wolf};
+        const TitleSenseMatch match = Hear(specific, facts, false);
+        Check(!match.Spoken && match.Line.empty(),
+              "a worn title is silent when the NPC does not see titles");
+    }
+    {
+        TitleSense anyFirst;
+        anyFirst.Lines.push_back(SenseLine(TitleSenseWhen::AnyEquipped, nullptr, "any worn"));
+        const std::vector<TitleFact> facts{wolf};
+        const TitleSenseMatch match = Hear(anyFirst, facts, false);
+        Check(!match.Spoken, "any worn title is silent without seesTitles");
+    }
+    {
+        const std::vector<TitleFact> facts{wolfHeld, beastHeld};
+        const TitleSenseMatch match = Hear(specific, facts, false);
+        Check(match.Spoken && match.Line == "kept Beast Hunter",
+              "an owned line does not require sight");
+    }
+    {
+        TitleSense heard;
+        heard.Lines.push_back(SenseLine(TitleSenseWhen::Heard, "wolf_cull", "word of a count"));
+        heard.Lines.push_back(SenseLine(TitleSenseWhen::Equipped, "wolf_cull", "the wolf line"));
+        const std::vector<std::string> flags{HeardFlag("pell", "wolf_cull")};
+        TitleRemark remark;
+        remark.NpcId = "pell";
+        remark.Flags = flags;
+        const TitleSenseMatch match = ResolveTitleSense(heard, std::vector<TitleFact>{wolfHeld}, remark);
+        Check(match.Spoken && match.Line == "word of a count" && match.TitleId == "wolf_cull",
+              "a heard flag speaks after the title is taken off");
+        TitleRemark other = remark;
+        other.NpcId = "bram";
+        const TitleSenseMatch quiet =
+            ResolveTitleSense(heard, std::vector<TitleFact>{wolf}, other);
+        Check(!quiet.Spoken, "another NPC's flag does not match this line");
+        TitleRemark blind;
+        blind.NpcId = "pell";
+        const TitleSenseMatch none = ResolveTitleSense(heard, std::vector<TitleFact>{wolf}, blind);
+        Check(!none.Spoken, "a worn title does not satisfy titleHeard");
+        TitleSense named;
+        named.Lines.push_back(SenseLine(TitleSenseWhen::Fallback, nullptr, "{title.name}"));
+        const TitleSenseMatch hidden = Hear(named, std::vector<TitleFact>{wolf}, false);
+        Check(!hidden.Spoken && hidden.Line.find("Wolf") == std::string::npos,
+              "a fallback that would name a worn title stays silent without seesTitles");
+    }
 }
 
 void TestTitleSenseFiles()
@@ -693,6 +742,7 @@ void TestTitleSenseFiles()
         "  \"dialogue\": {\n"
         "    \"id\": \"sense\",\n"
         "    \"name\": \"Sense\",\n"
+        "    \"seesTitles\": true,\n"
         "    \"titleSense\": {\n"
         "      \"lines\": [\n"
         "        { \"titleEquipped\": \"wolf_cull\", \"line\": \"Wolf.\" },\n"
@@ -771,34 +821,101 @@ void TestTitleSenseFiles()
         Reject(copy.Path, "dialogue/sense.json", "fallback must be the last line",
                "a line after the fallback is rejected");
     }
+    {
+        TempCopy copy;
+        WriteFile(copy.Path / "dialogue" / "sense.json", good);
+        ReplaceInFile(copy.Path / "dialogue" / "sense.json", "\"seesTitles\": true,\n", "");
+        Reject(copy.Path, "dialogue/sense.json", "titleEquipped needs seesTitles",
+               "a worn-title line without seesTitles is rejected");
+    }
+    {
+        TempCopy copy;
+        WriteFile(copy.Path / "dialogue" / "sense.json", good);
+        ReplaceInFile(copy.Path / "dialogue" / "sense.json", "\"seesTitles\": true,",
+                      "\"seesTitles\": true, \"hearsAfterSeconds\": 10,");
+        Reject(copy.Path, "dialogue/sense.json", "cannot both be set",
+               "a seer does not also hear rumors");
+    }
+    {
+        const char* rumor =
+            "{\n"
+            "  \"dialogue\": {\n"
+            "    \"id\": \"sense\",\n"
+            "    \"name\": \"Sense\",\n"
+            "    \"hearsAfterSeconds\": 10,\n"
+            "    \"titleSense\": {\n"
+            "      \"lines\": [\n"
+            "        { \"titleHeard\": \"wolf_cull\", \"line\": \"Word got here first.\" }\n"
+            "      ]\n"
+            "    },\n"
+            "    \"nodes\": [\n"
+            "      { \"id\": \"hi\", \"line\": \"Hello.\", \"choices\": [] }\n"
+            "    ]\n"
+            "  }\n"
+            "}\n";
+        TempCopy copy;
+        WriteFile(copy.Path / "dialogue" / "sense.json", rumor);
+        Database data(copy.Path);
+        DataError error;
+        Check(data.Load(&error), "a titleHeard line loads without seesTitles");
+        if (!error.Message.empty())
+            std::printf("    %s\n", error.Message.c_str());
+        const DialogueDef* talk = data.FindDialogue("sense");
+        Check(talk != nullptr && !talk->SeesTitles && talk->HearsAfterSeconds == 10.0f &&
+                  talk->HearsRumors() && talk->Sense.Lines.size() == 1 &&
+                  talk->Sense.Lines[0].When == TitleSenseWhen::Heard &&
+                  talk->Sense.Lines[0].TitleId == "wolf_cull",
+              "hearsAfterSeconds and titleHeard are kept");
+    }
+    {
+        TempCopy copy;
+        WriteFile(copy.Path / "dialogue" / "sense.json", good);
+        ReplaceInFile(copy.Path / "dialogue" / "sense.json",
+                      "{ \"titleEquipped\": \"wolf_cull\", \"line\": \"Wolf.\" }",
+                      "{ \"titleHeard\": \"wolf_cull\", \"line\": \"Wolf {title.name}.\" }");
+        ReplaceInFile(copy.Path / "dialogue" / "sense.json", "\"seesTitles\": true,\n", "");
+        Reject(copy.Path, "dialogue/sense.json", "cannot name the title",
+               "a titleHeard line cannot print the title");
+    }
+    {
+        TempCopy copy;
+        WriteFile(copy.Path / "dialogue" / "sense.json", good);
+        ReplaceInFile(copy.Path / "dialogue" / "sense.json", "\"seesTitles\": true,",
+                      "\"hearsAfterSeconds\": -1,");
+        Reject(copy.Path, "dialogue/sense.json", "must be between 0 and 1000000",
+               "a negative rumor delay is rejected");
+    }
 }
 
-bool HasSense(const DialogueDef& talk, const char* titleId)
+bool HasHeard(const DialogueDef& talk, const char* titleId)
 {
     for (const TitleSenseLine& line : talk.Sense.Lines) {
-        if (line.When == TitleSenseWhen::Equipped && line.TitleId == titleId && !line.Line.empty())
+        if (line.When == TitleSenseWhen::Heard && line.TitleId == titleId && !line.Line.empty())
             return true;
     }
     return false;
 }
 
-void ExpectVillageSense(const DialogueDef* talk, const char* who)
+void ExpectVillageRumors(const DialogueDef* talk, f32 seconds, const char* who)
 {
-    Check(talk != nullptr && talk->Sense.Lines.size() >= 8, who);
-    if (talk == nullptr || talk->Sense.Lines.size() < 8)
+    Check(talk != nullptr && !talk->SeesTitles && talk->HearsRumors() &&
+              talk->HearsAfterSeconds == seconds && talk->Sense.Lines.size() == 7,
+          who);
+    if (talk == nullptr || talk->Sense.Lines.size() < 7)
         return;
-    Check(talk->Sense.Lines[0].When == TitleSenseWhen::Equipped &&
+    Check(talk->Sense.Lines[0].When == TitleSenseWhen::Heard &&
               talk->Sense.Lines[0].TitleId == "wolf_cull",
           who);
-    Check(talk->Sense.Lines[1].When == TitleSenseWhen::Equipped &&
+    Check(talk->Sense.Lines[1].When == TitleSenseWhen::Heard &&
               talk->Sense.Lines[1].TitleId == "beast_hunter",
           who);
-    Check(HasSense(*talk, "crusher") && HasSense(*talk, "warden") && HasSense(*talk, "mender") &&
-              HasSense(*talk, "unscathed") && HasSense(*talk, "runner"),
+    Check(HasHeard(*talk, "crusher") && HasHeard(*talk, "warden") && HasHeard(*talk, "mender") &&
+              HasHeard(*talk, "unscathed") && HasHeard(*talk, "runner"),
           who);
-    Check(talk->Sense.Lines.back().When == TitleSenseWhen::AnyEquipped &&
-              talk->Sense.Lines.back().Line.find("{title.") == std::string::npos,
-          who);
+    for (const TitleSenseLine& line : talk->Sense.Lines) {
+        Check(line.When == TitleSenseWhen::Heard && line.Line.find("{title.") == std::string::npos,
+              who);
+    }
 }
 
 std::string Folded(std::string_view text)
@@ -851,13 +968,14 @@ void TestVillageSense()
     const DialogueDef* pell = data.FindDialogue("pell");
     const DialogueDef* bram = data.FindDialogue("bram");
     const DialogueDef* calder = data.FindDialogue("calder");
-    ExpectVillageSense(pell, "Pell senses a worn title");
-    ExpectVillageSense(bram, "Bram senses a worn title");
-    ExpectVillageSense(calder, "Calder senses a worn title");
+    ExpectVillageRumors(pell, 10.0f, "Pell hears a rumor");
+    ExpectVillageRumors(calder, 25.0f, "Calder hears a rumor");
+    ExpectVillageRumors(bram, 60.0f, "Bram hears a rumor");
+    for (const DialogueDef& talk : data.GetDialogues())
+        Check(!talk.SeesTitles, "no shipped NPC sees a worn title");
     Check(pell != nullptr && !pell->Sense.Lines.empty() &&
-              pell->Sense.Lines.back().When == TitleSenseWhen::AnyEquipped &&
-              pell->Sense.Lines.back().Line.find("loud in my shop") != std::string::npos,
-          "Pell's closing line hints and does not read the title");
+              pell->Sense.Lines[2].Line.find("counter owes you gold") != std::string::npos,
+          "Pell's crusher rumor hints and does not read the title");
 
     SystemState none;
     TitleFact missing;
@@ -866,7 +984,7 @@ void TestVillageSense()
     TitleSense unknown;
     unknown.Lines.push_back(SenseLine(TitleSenseWhen::Equipped, "no_such_title", "{title.name}"));
     const std::vector<TitleFact> catalog = QueryTitles(data, none);
-    const TitleSenseMatch quiet = Hear(unknown, catalog);
+    const TitleSenseMatch quiet = Hear(unknown, catalog, true);
     Check(!quiet.Spoken && quiet.Line.find("no_such_title") == std::string::npos,
           "a queried list does not speak an unknown id");
 
@@ -881,12 +999,18 @@ void TestVillageSense()
     Check(pell != nullptr, "Pell is loaded");
     if (pell == nullptr)
         return;
-    const TitleSenseMatch other = Hear(pell->Sense, facts);
-    Check(other.Spoken && other.TitleId == tomb.Id && other.Line.find(tomb.Name) == std::string::npos &&
-              other.Line.find(tomb.Description) == std::string::npos &&
-              other.Line == pell->Sense.Lines.back().Line,
-          "another worn title gets Pell's hint, not the title's words");
-    Check(other.Line.find("tombwalker") == std::string::npos, "Pell does not speak the raw id");
+    TitleRemark seen;
+    seen.NpcId = "pell";
+    const TitleSenseMatch other = ResolveTitleSense(pell->Sense, facts, seen);
+    Check(!other.Spoken && other.Line.find(tomb.Name) == std::string::npos &&
+              other.Line.find(tomb.Description) == std::string::npos,
+          "a worn title with no rumor flag does not get a line");
+    std::vector<std::string> tombFlags{HeardFlag("pell", "tombwalker")};
+    seen.Flags = tombFlags;
+    const TitleSenseMatch unnamed = ResolveTitleSense(pell->Sense, facts, seen);
+    Check(!unnamed.Spoken && unnamed.Line.find(tomb.Name) == std::string::npos &&
+              unnamed.Line.find("tombwalker") == std::string::npos,
+          "a heard title with no line stays silent and does not name it");
 
     Hero hero;
     std::string why;
@@ -898,29 +1022,41 @@ void TestVillageSense()
     for (i32 n = 0; n < 4; ++n)
         hero.NoteKill("wolf");
     Check(hero.AcceptTitle("wolf_cull", why), "Wolf Cull can be owned");
-    const TitleSenseMatch held = Hear(pell->Sense, hero.QueryTitles());
+    TitleRemark pellRemark;
+    pellRemark.NpcId = "pell";
+    const TitleSenseMatch held = ResolveTitleSense(pell->Sense, hero.QueryTitles(), pellRemark);
     TitleFact wolf;
     Check(hero.TitleFactFor("wolf_cull", wolf) && wolf.Owned && !wolf.Equipped && wolf.Name == "Wolf Cull",
           "the owned title is a fact and is not worn yet");
     Check(!held.Spoken, "Pell does not remark on a title that is only owned");
     Check(!hero.TitleFactFor("no_such_title", wolf), "TitleFactFor refuses an unknown id");
     Check(hero.TitleSlots() >= 1 && hero.EquipTitle("wolf_cull", why), "Wolf Cull can be worn");
-    const TitleSenseMatch cull = Hear(pell->Sense, hero.QueryTitles());
+    const TitleSenseMatch wornQuiet =
+        ResolveTitleSense(pell->Sense, hero.QueryTitles(), pellRemark);
+    Check(!wornQuiet.Spoken, "wearing Wolf Cull is not sight, and no rumor has stuck");
+    std::vector<std::string> wolfFlags{HeardFlag("pell", "wolf_cull")};
+    pellRemark.Flags = wolfFlags;
+    Check(hero.UnequipTitle("wolf_cull", why), "Wolf Cull can come off");
+    const TitleSenseMatch cull =
+        ResolveTitleSense(pell->Sense, hero.QueryTitles(), pellRemark);
     Check(cull.Spoken && cull.TitleId == "wolf_cull" && cull.Line == pell->Sense.Lines[0].Line,
-          "the worn Wolf Cull line is the one in Pell's file");
-    Check(hero.AcceptTitle("beast_hunter", why) && hero.UnequipTitle("wolf_cull", why) &&
-              hero.EquipTitle("beast_hunter", why),
-          "Beast Hunter can take the slot");
-    const TitleSenseMatch hunter = Hear(bram->Sense, hero.QueryTitles());
+          "Pell's heard Wolf Cull line still speaks after it is taken off");
+    Check(hero.AcceptTitle("beast_hunter", why), "Beast Hunter can be owned");
+    std::vector<std::string> hunterFlags{HeardFlag("bram", "beast_hunter")};
+    TitleRemark bramRemark;
+    bramRemark.NpcId = "bram";
+    bramRemark.Flags = hunterFlags;
+    const TitleSenseMatch hunter = ResolveTitleSense(bram->Sense, hero.QueryTitles(), bramRemark);
     Check(bram != nullptr && hunter.Spoken && hunter.TitleId == "beast_hunter" &&
               hunter.Line == bram->Sense.Lines[1].Line,
           "Bram uses the Beast Hunter line from his file");
     for (i32 n = 0; n < 6; ++n)
         hero.NoteUse("heavy_blow");
-    Check(hero.AcceptTitle("crusher", why) && hero.UnequipTitle("beast_hunter", why) &&
-              hero.EquipTitle("crusher", why),
-          "Crusher can take the slot");
-    const TitleSenseMatch crusher = Hear(pell->Sense, hero.QueryTitles());
+    Check(hero.AcceptTitle("crusher", why), "Crusher can be owned");
+    std::vector<std::string> crushFlags{HeardFlag("pell", "crusher")};
+    pellRemark.Flags = crushFlags;
+    const TitleSenseMatch crusher =
+        ResolveTitleSense(pell->Sense, hero.QueryTitles(), pellRemark);
     Check(crusher.Spoken && crusher.TitleId == "crusher" &&
               crusher.Line.find("counter owes you gold") != std::string::npos &&
               crusher.Line.find("Crusher") == std::string::npos,
@@ -930,6 +1066,147 @@ void TestVillageSense()
         Check(Enter(*calder, world) && world.Node == "calder_greet",
               "a worn title does not replace Calder's opening node");
     }
+}
+
+bool FlagIs(const std::vector<std::string>& flags, std::string_view id)
+{
+    for (const std::string& flag : flags) {
+        if (flag == id)
+            return true;
+    }
+    return false;
+}
+
+DialogueDef RumorNpc(const char* id, f32 seconds)
+{
+    DialogueDef talk;
+    talk.Id = id;
+    talk.HearsAfterSeconds = seconds;
+    return talk;
+}
+
+void TestTownClock()
+{
+    TownVisit visit;
+    StepTownVisit(visit, 5.0f);
+    Check(!visit.Open && visit.Seconds == 0.0f, "time does not pass before a visit opens");
+    NoteTownMap(visit, false);
+    StepTownVisit(visit, 4.0f);
+    Check(visit.Seconds == 0.0f, "time does not pass off the hub");
+    NoteTownMap(visit, true);
+    Check(visit.Open && visit.Seconds == 0.0f, "entering the hub opens the visit at the same count");
+    StepTownVisit(visit, 3.0f);
+    StepTownVisit(visit, 2.0f);
+    Check(visit.Seconds == 5.0f, "time in the hub accumulates");
+    StepTownVisit(visit, 0.0f);
+    StepTownVisit(visit, -1.0f);
+    Check(visit.Seconds == 5.0f, "a zero or negative step adds nothing");
+    NoteTownMap(visit, true);
+    Check(visit.Seconds == 5.0f, "standing on the hub again does not reset the count");
+    NoteTownMap(visit, false);
+    Check(!visit.Open && visit.Seconds == 5.0f, "leaving the hub pauses the count");
+    StepTownVisit(visit, 100.0f);
+    Check(visit.Seconds == 5.0f, "time outside the hub does not advance the count");
+    NoteTownMap(visit, true);
+    Check(visit.Open && visit.Seconds == 5.0f, "returning to the hub resumes the same count");
+    StepTownVisit(visit, 1.5f);
+    Check(visit.Seconds == 6.5f, "the resumed visit keeps adding");
+}
+
+void TestRumorFlags()
+{
+    const DialogueDef pell = RumorNpc("pell", 10.0f);
+    const DialogueDef calder = RumorNpc("calder", 25.0f);
+    const DialogueDef bram = RumorNpc("bram", 60.0f);
+    DialogueDef quiet;
+    quiet.Id = "mira";
+    DialogueDef seer;
+    seer.Id = "seer";
+    seer.SeesTitles = true;
+    seer.HearsAfterSeconds = 0.0f;
+    const DialogueDef talks[] = {pell, calder, bram, quiet, seer};
+    const std::string worn[] = {"wolf_cull", "crusher"};
+
+    std::vector<std::string> flags;
+    ApplyTownRumors(talks, worn, 9.0f, flags);
+    Check(flags.empty(), "no rumor sticks before the first delay");
+
+    ApplyTownRumors(talks, worn, 10.0f, flags);
+    Check(flags.size() == 2 && FlagIs(flags, "heard.pell.wolf_cull") &&
+              FlagIs(flags, "heard.pell.crusher") && !FlagIs(flags, "heard.calder.wolf_cull") &&
+              !FlagIs(flags, "heard.bram.wolf_cull") && !FlagIs(flags, "heard.mira.wolf_cull") &&
+              !FlagIs(flags, "heard.seer.wolf_cull"),
+          "only the NPC whose delay has passed hears each worn title");
+
+    ApplyTownRumors(talks, worn, 25.0f, flags);
+    Check(FlagIs(flags, "heard.calder.wolf_cull") && FlagIs(flags, "heard.calder.crusher") &&
+              !FlagIs(flags, "heard.bram.wolf_cull"),
+          "a later delay hears the same worn titles and does not clear the earlier flags");
+
+    const std::string one[] = {"wolf_cull"};
+    ApplyTownRumors(talks, one, 60.0f, flags);
+    Check(FlagIs(flags, "heard.bram.wolf_cull") && !FlagIs(flags, "heard.bram.crusher") &&
+              FlagIs(flags, "heard.pell.crusher"),
+          "a title taken off is not newly heard, and a flag already set stays");
+
+    const i32 before = static_cast<i32>(flags.size());
+    ApplyTownRumors(talks, worn, 60.0f, flags);
+    Check(static_cast<i32>(flags.size()) == before + 1 && FlagIs(flags, "heard.bram.crusher"),
+          "equipping again after the delay writes only the missing flag");
+
+    std::vector<std::string> none;
+    ApplyTownRumors(std::span<const DialogueDef>(&quiet, 1), worn, 1000.0f, none);
+    Check(none.empty(), "an NPC that omits hearsAfterSeconds never reacts");
+
+    Database data(kShipped);
+    DataError error;
+    Check(data.Load(&error), "shipped data loads for rumor timing");
+    if (!data.IsLoaded())
+        return;
+    std::vector<std::string> shipped;
+    const std::string wolf[] = {"wolf_cull"};
+    ApplyTownRumors(data.GetDialogues(), wolf, 9.9f, shipped);
+    Check(shipped.empty(), "shipped rumors wait out Pell's 10 seconds");
+    ApplyTownRumors(data.GetDialogues(), wolf, 10.0f, shipped);
+    Check(shipped.size() == 1 && shipped[0] == "heard.pell.wolf_cull",
+          "Pell hears at 10 seconds");
+    ApplyTownRumors(data.GetDialogues(), wolf, 25.0f, shipped);
+    Check(FlagIs(shipped, "heard.calder.wolf_cull") && !FlagIs(shipped, "heard.bram.wolf_cull"),
+          "Calder hears at 25 seconds and Bram has not");
+    ApplyTownRumors(data.GetDialogues(), wolf, 60.0f, shipped);
+    Check(FlagIs(shipped, "heard.bram.wolf_cull"), "Bram hears at 60 seconds");
+}
+
+void TestTownSave()
+{
+    const fs::path dir = fs::temp_directory_path() / "ascension-town-save";
+    std::error_code removeError;
+    fs::remove_all(dir, removeError);
+    fs::create_directories(dir);
+    RunState run;
+    run.Career.ClassId = "fighter";
+    run.TownSeconds = 12.5f;
+    run.Flags.push_back(HeardFlag("pell", "wolf_cull"));
+    run.Flags.push_back("met");
+    RunSave saves(dir);
+    std::string why;
+    Check(saves.Write(run, why), "the town clock is written");
+    if (!why.empty())
+        std::printf("    %s\n", why.c_str());
+    const RunLoad loaded = saves.Read();
+    Check(static_cast<bool>(loaded) && !loaded.FromBackup && loaded.Run.TownSeconds == 12.5f,
+          "town seconds come back");
+    Check(loaded.Run.Flags.size() == 2 && loaded.Run.Flags[0] == "heard.pell.wolf_cull" &&
+              loaded.Run.Flags[1] == "met",
+          "the heard flag is stored with the other talk flags");
+
+    run.TownSeconds = 0.0f;
+    run.Flags.clear();
+    Check(saves.Write(run, why), "a run with no town time is written");
+    const RunLoad cleared = saves.Read();
+    Check(static_cast<bool>(cleared) && cleared.Run.TownSeconds == 0.0f && cleared.Run.Flags.empty(),
+          "writing zero town seconds clears the stored count and the flags");
+    fs::remove_all(dir, removeError);
 }
 
 void TestSpeakers()
@@ -1107,6 +1384,9 @@ int main()
     TestTitleSenseFiles();
     TestVillageSense();
     TestSenseDoesNotNameTitles();
+    TestTownClock();
+    TestRumorFlags();
+    TestTownSave();
     TestSpeakers();
     TestTalkBox();
     TestShipped();

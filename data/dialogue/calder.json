@@ -2,39 +2,36 @@
   "dialogue": {
     "id": "calder",
     "name": "Calder",
+    "hearsAfterSeconds": 25,
     "titleSense": {
       "lines": [
         {
-          "titleEquipped": "wolf_cull",
-          "line": "The pond heard a wolf/in that count."
+          "titleHeard": "wolf_cull",
+          "line": "The pond heard a count./I did not ask what."
         },
         {
-          "titleEquipped": "beast_hunter",
-          "line": "Four beasts. You did not/come by that in the dry."
+          "titleHeard": "beast_hunter",
+          "line": "You did not come by all that/in the dry. The pond heard."
         },
         {
-          "titleEquipped": "crusher",
+          "titleHeard": "crusher",
           "line": "The pond does not care/how hard you hit. I do."
         },
         {
-          "titleEquipped": "warden",
-          "line": "A guard, held. The ditch/could use a wall like that."
+          "titleHeard": "warden",
+          "line": "Heard a line was held./The ditch could use a wall like that."
         },
         {
-          "titleEquipped": "mender",
-          "line": "You closed what the/water opened. Quiet work."
+          "titleHeard": "mender",
+          "line": "Word is you closed what the/water opened. Quiet work."
         },
         {
-          "titleEquipped": "unscathed",
-          "line": "The water left nothing on you./It usually does."
+          "titleHeard": "unscathed",
+          "line": "They say the water left/nothing on you. It usually does."
         },
         {
-          "titleEquipped": "runner",
-          "line": "You stepped out of the ditch/before it was done."
-        },
-        {
-          "anyTitleEquipped": true,
-          "line": "The water has noticed what/you brought down here."
+          "titleHeard": "runner",
+          "line": "Heard you stepped out of the/ditch before it was done."
         }
       ]
     },

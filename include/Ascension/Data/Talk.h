@@ -74,14 +74,39 @@ struct TitleSenseMatch {
     std::string TitleId;
 };
 
+// What this speaker may notice. SeesTitles opts in to a worn title
+// (titleEquipped and anyTitleEquipped). NpcId is the dialogue id. A titleHeard
+// line matches the flag heard.<npc>.<title> in Flags, and it still matches after
+// the title is taken off. An empty NpcId matches no rumor.
+struct TitleRemark {
+    bool SeesTitles = false;
+    std::string_view NpcId;
+    std::span<const std::string> Flags;
+};
+
+// The talk flag a rumor writes for one equipped title. The npc id is the dialogue
+// file's id. The title id is the catalog id. Neither is taken from a hard-coded list.
+[[nodiscard]] std::string HeardFlag(std::string_view npcId, std::string_view titleId);
+
+// True when `flags` already holds heard.<npc>.<title>.
+[[nodiscard]] bool HeardFlagHeld(std::string_view npcId, std::string_view titleId,
+                                 std::span<const std::string> flags);
+
+// For each non-seer with hearsAfterSeconds at or below `townSeconds`, append
+// heard.<npc>.<title> for every id in `equipped`. A speaker that omits the key,
+// or that sees titles, is left alone. Flags already held are not added again.
+void ApplyTownRumors(std::span<const DialogueDef> talks, std::span<const std::string> equipped,
+                     f32 townSeconds, std::vector<std::string>& flags);
+
 [[nodiscard]] TitleSenseMatch ResolveTitleSense(const TitleSense& sense,
-                                                std::span<const TitleFact> facts);
+                                                std::span<const TitleFact> facts,
+                                                const TitleRemark& remark = {});
 // `state` is the ledger. A when-deed can name a count, a class, or a title. The
 // fact that fills {title.name} still comes from `facts`.
 [[nodiscard]] TitleSenseMatch ResolveTitleSense(const TitleSense& sense,
                                                 std::span<const TitleFact> facts,
                                                 const SystemState& state, std::string_view classId,
-                                                i32 level);
+                                                i32 level, const TitleRemark& remark = {});
 
 class ArtPack;
 

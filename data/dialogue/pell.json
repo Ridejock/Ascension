@@ -3,39 +3,36 @@
     "id": "pell",
     "name": "Pell Harrow",
     "portrait": "pell",
+    "hearsAfterSeconds": 10,
     "titleSense": {
       "lines": [
         {
-          "titleEquipped": "wolf_cull",
-          "line": "That wolf is still on you./I can see the count from here."
+          "titleHeard": "wolf_cull",
+          "line": "Word from the east road beat you here./Don't tell me what you counted."
         },
         {
-          "titleEquipped": "beast_hunter",
-          "line": "Four beasts. Don't lean the/count on my counter."
+          "titleHeard": "beast_hunter",
+          "line": "You've been busy in the hills./Don't lean it on my counter."
         },
         {
-          "titleEquipped": "crusher",
+          "titleHeard": "crusher",
           "line": "You walk in swinging like/the counter owes you gold."
         },
         {
-          "titleEquipped": "warden",
-          "line": "A guard that held. Keep/it off my shelves."
+          "titleHeard": "warden",
+          "line": "Heard you held a line./Keep the dents off my shelves."
         },
         {
-          "titleEquipped": "mender",
-          "line": "You stitch more than you/break. Potions still aren't free."
+          "titleHeard": "mender",
+          "line": "Word is you stitch more than/you break. Potions still aren't free."
         },
         {
-          "titleEquipped": "unscathed",
-          "line": "Not a scratch. The hills/usually leave one."
+          "titleHeard": "unscathed",
+          "line": "They say the hills didn't/leave a mark. They usually do."
         },
         {
-          "titleEquipped": "runner",
-          "line": "You found the way out again./The door still works."
-        },
-        {
-          "anyTitleEquipped": true,
-          "line": "Something the System wrote/is loud in my shop."
+          "titleHeard": "runner",
+          "line": "Heard you found the way out/again. The door still works."
         }
       ]
     },

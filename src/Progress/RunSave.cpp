@@ -530,6 +530,15 @@ void Store(const RunState& run, Emerald::SaveData& data)
     data.SetBool("wild", run.Wild);
     data.SetInt("wild.x", run.WildReturn.X);
     data.SetInt("wild.y", run.WildReturn.Y);
+    i32 townMs = 0;
+    if (run.TownSeconds > 0.0f) {
+        const double scaled = static_cast<double>(run.TownSeconds) * 1000.0;
+        if (scaled >= 2147483647.0)
+            townMs = 2147483647;
+        else
+            townMs = static_cast<i32>(scaled + 0.5);
+    }
+    data.SetInt("townMs", townMs);
     data.SetInt("cleared.count", static_cast<i32>(run.Cleared.size()));
     for (i32 index = 0; index < static_cast<i32>(run.Cleared.size()); ++index)
         data.SetString(Key("cleared", index, {}), run.Cleared[static_cast<usize>(index)]);
@@ -794,6 +803,10 @@ bool Take(const Emerald::SaveData& data, RunState& run, std::string& error)
     run.Wild = data.GetBool("wild", false);
     run.WildReturn.X = data.GetInt("wild.x", 0);
     run.WildReturn.Y = data.GetInt("wild.y", 0);
+    if (data.Has("townMs")) {
+        const i32 townMs = data.GetInt("townMs", 0);
+        run.TownSeconds = townMs > 0 ? static_cast<f32>(townMs) / 1000.0f : 0.0f;
+    }
     run.Cleared.resize(static_cast<usize>(cleared));
     for (i32 index = 0; index < cleared; ++index) {
         const std::string id = data.GetString(Key("cleared", index, {}));

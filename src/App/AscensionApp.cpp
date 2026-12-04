@@ -1295,6 +1295,9 @@ void AscensionApp::MaybeSettle()
     m_Camp = false;
     m_Talk = false;
     m_Picking = false;
+    NoteTownHere();
+    if (m_Town.Open)
+        HearTownRumors();
     NoteRest();
     WriteSave();
 }
@@ -1486,9 +1489,14 @@ bool AscensionApp::OpenTalk(std::string_view dialogueId)
     m_TalkSense.clear();
     m_TalkSenseNode.clear();
     if (m_Hero.IsReady() && !talk->Sense.Lines.empty()) {
+        HearTownRumors();
         const std::vector<TitleFact> titles = m_Hero.QueryTitles();
-        const TitleSenseMatch heard =
-            ResolveTitleSense(talk->Sense, titles, m_Hero.System(), m_Hero.ClassId(), m_Hero.Level());
+        TitleRemark remark;
+        remark.SeesTitles = talk->SeesTitles;
+        remark.NpcId = talk->Id;
+        remark.Flags = m_TalkFlags;
+        const TitleSenseMatch heard = ResolveTitleSense(
+            talk->Sense, titles, m_Hero.System(), m_Hero.ClassId(), m_Hero.Level(), remark);
         if (heard.Spoken) {
             m_TalkSense = heard.Line;
             m_TalkSenseNode = node->Id;
@@ -1666,6 +1674,8 @@ bool AscensionApp::EnterOverland(std::string_view preferred)
     if (!SpawnFightOpen())
         NoteRest();
     SyncPlaces();
+    NoteTownHere();
+    HearTownRumors();
     return true;
 }
 
@@ -3218,6 +3228,7 @@ void AscensionApp::ApplyFreshRun(const FreshStart& fresh)
     m_TalkRow = 0;
     m_TalkId.clear();
     m_TalkNode.clear();
+    m_Town = {};
     m_Picking = false;
     m_PickRow = 0;
     m_CommandRow = 0;
@@ -3479,10 +3490,32 @@ WalkInput AscensionApp::ReadMapInput()
     return held;
 }
 
+void AscensionApp::NoteTownHere()
+{
+    bool hub = false;
+    if (m_Walker.Placed()) {
+        if (const MapDef* map = m_Data.FindMap(m_Walker.Place().MapId))
+            hub = map->Hub;
+    }
+    NoteTownMap(m_Town, hub);
+}
+
+void AscensionApp::HearTownRumors()
+{
+    if (!m_Town.Open || !m_Hero.IsReady())
+        return;
+    ApplyTownRumors(m_Data.GetDialogues(), m_Hero.System().Equipped, m_Town.Seconds, m_TalkFlags);
+}
+
 void AscensionApp::StepMap(f32 dt)
 {
     if (!m_Walker.Placed())
         return;
+    // The frame is spent on the map the step started on. Arrival does not add
+    // that frame, and the frame that leaves still counts.
+    const bool townOpen = m_Town.Open;
+    if (townOpen)
+        StepTownVisit(m_Town, dt);
     WalkInput input;
     const bool scriptedStep = m_ScriptDir != WalkDir::None;
     const bool scripting = m_KeyCursor < m_Play.Keys.size() || scriptedStep;
@@ -3511,6 +3544,9 @@ void AscensionApp::StepMap(f32 dt)
         Note("Blocked.");
     if (step.Kind == WalkStepKind::Exited || m_PlacesMap != m_Walker.Place().MapId)
         SyncPlaces();
+    if (before.MapId != m_Walker.Place().MapId)
+        NoteTownHere();
+    HearTownRumors();
     bool spawned = false;
     if (step.Kind == WalkStepKind::Moved || step.Kind == WalkStepKind::Exited) {
         if (m_Hero.IsReady()) {
@@ -3558,6 +3594,9 @@ void AscensionApp::AdoptMap()
     else
         Note("Data reloaded.");
     SyncPlaces();
+    NoteTownHere();
+    if (m_Town.Open)
+        HearTownRumors();
     NoteRest();
 }
 
@@ -3762,6 +3801,7 @@ bool AscensionApp::WriteSave()
     run.Defeated = m_Defeated;
     run.Found = m_Found;
     run.Flags = m_TalkFlags;
+    run.TownSeconds = m_Town.Seconds;
     run.DirectEnemy = m_DirectEnemy;
     run.Cleared = m_MapMemory.Cleared;
     run.Wounds = m_MapMemory.Wounds;
@@ -3870,6 +3910,8 @@ bool AscensionApp::LoadSlot(std::string_view slot, std::string& error)
     m_Defeated = run.Defeated;
     m_Found = run.Found;
     m_TalkFlags = run.Flags;
+    m_Town = {};
+    m_Town.Seconds = run.TownSeconds;
     m_Inventory.SetDefeated(m_Defeated);
     m_EnemyIndex = 0;
     const auto encounters = m_Data.GetEncounters();

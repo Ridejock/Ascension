@@ -72,6 +72,9 @@ struct RunState {
     // tile is where a flee steps back. A file without the key has none.
     bool Wild = false;
     MapTile WildReturn;
+    // Seconds spent on the hub map. Leaving the hub does not clear it. A file
+    // that omits townMs loads 0. It is not a new save version.
+    f32 TownSeconds = 0.0f;
 };
 
 // Records the fight's result and the pools the caller wants kept. A win, a flee, and an
@@ -279,7 +282,9 @@ public:
     // melds that are already open and does not announce them. fight.hurt is the
     // damage a saved fight has already dealt the hero. A file that stores it,
     // including zero, keeps that number. A known fight that omits the key is
-    // loaded as already hurt, so the win cannot count as untouched.
+    // loaded as already hurt, so the win cannot count as untouched. townMs is
+    // optional on this same version: milliseconds spent on the hub. Omitting it
+    // loads 0. Leaving the hub does not clear the stored count.
     // Version 7. The System ledger (counters, titles, skill offers, granted skills, and
     // spent free points) is stored, plus free.floor. A version 6 file has none of those
     // keys. The migration marks it free.legacy so the load settles free points at the

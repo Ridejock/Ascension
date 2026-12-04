@@ -18,6 +18,7 @@
 #include "Ascension/Progress/DebugRun.h"
 #include "Ascension/Progress/FrontDoor.h"
 #include "Ascension/Progress/RunSave.h"
+#include "Ascension/Progress/TownVisit.h"
 #include "Ascension/Progress/Vitals.h"
 #include "Emerald/Core/Application.h"
 #include "Ascension/Input/Controls.h"
@@ -248,6 +249,12 @@ private:
     void InspectTile();
     void InspectFoe();
     void StepMap(f32 dt);
+    // The hub visit follows the map the hero is on. Entering from another map
+    // opens it. Leaving pauses it. Seconds are kept either way.
+    void NoteTownHere();
+    // Writes heard.<npc>.<title> for equipped titles once this visit's seconds
+    // reach that NPC's hearsAfterSeconds. No-op off the hub.
+    void HearTownRumors();
     void AdoptMap();
     // Places for the map the hero is standing on. Cleared spawns are left out.
     void SyncPlaces();
@@ -286,10 +293,13 @@ private:
     std::string m_TalkId;
     std::string m_TalkNode;
     // The remark spoken with the node that opened this talk. Empty when this NPC has
-    // nothing to say about a worn title. Later nodes do not repeat it.
+    // nothing to say about a title they can see or have heard. Later nodes do not
+    // repeat it.
     std::string m_TalkSense;
     std::string m_TalkSenseNode;
     std::vector<std::string> m_TalkFlags;
+    // Time on the hub. Open while the current map sets hub. Saved as townMs.
+    TownVisit m_Town;
     std::vector<std::string> m_Defeated;
     // Unique drops already claimed. R starts the fight over and does not clear this.
     std::vector<std::string> m_Found;

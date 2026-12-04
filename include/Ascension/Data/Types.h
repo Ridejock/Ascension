@@ -682,10 +682,11 @@ struct DialogueNode {
 };
 
 // How one titleSense line decides it is the remark. Equipped and Owned name a catalog
-// title. AnyEquipped is whatever title is worn in the earliest slot. Fallback is the
-// else, and the file puts it last. Worn titles are what another person notices. Owned
-// still sees a title that is not being worn, and that check stays rare.
-enum class TitleSenseWhen : u8 { Equipped, Owned, AnyEquipped, Fallback, Deed };
+// title. Heard names a title whose rumor flag is already set. AnyEquipped is whatever
+// title is worn in the earliest slot. Fallback is the else, and the file puts it last.
+// A worn title is noticed only when the NPC opts in. Owned still matches a title that
+// is not being worn, and that check stays rare. Heard matches after the title comes off.
+enum class TitleSenseWhen : u8 { Equipped, Owned, AnyEquipped, Fallback, Deed, Heard };
 
 struct TitleSenseLine {
     TitleSenseWhen When = TitleSenseWhen::Fallback;
@@ -703,12 +704,19 @@ struct TitleSense {
 // the dialogue box draws for this speaker. Portrait is the art-pack id drawn
 // beside that label. Empty means the box draws no portrait. Sense, when it has
 // lines, is the remark this NPC makes about a title. It does not pick the start node.
+// SeesTitles is the opt-in for a worn title. HearsAfterSeconds is how long the hero
+// must have spent on the hub before this NPC's rumor flags are written. Negative
+// means the key was omitted, and this NPC never gains those flags.
 struct DialogueDef {
     std::string Id;
     std::string Name;
     std::string Portrait;
+    bool SeesTitles = false;
+    f32 HearsAfterSeconds = -1.0f;
     TitleSense Sense;
     std::vector<DialogueNode> Nodes;
+
+    [[nodiscard]] bool HearsRumors() const { return !SeesTitles && HearsAfterSeconds >= 0.0f; }
 
     [[nodiscard]] const DialogueNode* FindNode(std::string_view id) const;
 };
