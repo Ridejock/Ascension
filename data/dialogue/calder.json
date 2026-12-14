@@ -32,6 +32,14 @@
         {
           "titleHeard": "runner",
           "line": "Heard you stepped out of the/ditch before it was done."
+        },
+        {
+          "titleHeard": "brink",
+          "line": "Heard the ditch took you to nothing./You still came back up."
+        },
+        {
+          "titleHeard": "hexer",
+          "line": "Heard a curse went into the water./It has not washed out."
         }
       ]
     },

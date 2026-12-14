@@ -33,6 +33,14 @@
         {
           "titleHeard": "runner",
           "line": "Heard you found the way out/again. The door still works."
+        },
+        {
+          "titleHeard": "brink",
+          "line": "Heard you finished on the last of it./The hills usually take the rest."
+        },
+        {
+          "titleHeard": "hexer",
+          "line": "Word is what you said is still on them./Keep it off the stock."
         }
       ]
     },
