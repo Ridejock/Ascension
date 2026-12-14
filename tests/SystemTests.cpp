@@ -1194,8 +1194,8 @@ void TestPlaystyleTitles()
               "the second close win earns Brink");
         Check(!HasId(brink.TitleOffers(), "unscathed"),
               "a close win took damage, so it is not clean");
-        const std::vector<std::string> told = brink.TakeNotices();
-        Check(NoticeNames(told, "Brink"), "the System names Brink");
+        const std::vector<std::string> brinkNotice = brink.TakeNotices();
+        Check(NoticeNames(brinkNotice, "Brink"), "the System names Brink");
         Check(brink.AcceptTitle("brink", why) && brink.EquipTitle("brink", why) &&
                   brink.Attributes().Stamina == stamina + 1,
               "wearing Brink adds one stamina");
@@ -1242,8 +1242,8 @@ void TestPlaystyleTitles()
               "four curses from the fight earn Hexer");
         if (curses < 4)
             std::printf("    curses %d\n", curses);
-        const std::vector<std::string> told = hexer.TakeNotices();
-        Check(NoticeNames(told, "Hexer"), "the System names Hexer");
+        const std::vector<std::string> hexerNotice = hexer.TakeNotices();
+        Check(NoticeNames(hexerNotice, "Hexer"), "the System names Hexer");
         Check(hexer.AcceptTitle("hexer", why) && hexer.EquipTitle("hexer", why) &&
                   hexer.Attributes().Intellect == intellect + 1,
               "wearing Hexer adds one intellect");
