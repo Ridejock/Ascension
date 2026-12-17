@@ -32,6 +32,14 @@
         {
           "titleHeard": "runner",
           "line": "Word is you left before the/pit was quiet. The path is still there."
+        },
+        {
+          "titleHeard": "brink",
+          "line": "They say the pit nearly kept you./You walked out. I heard."
+        },
+        {
+          "titleHeard": "hexer",
+          "line": "The hollow heard a curse take hold./I heard it cling."
         }
       ]
     },

@@ -117,6 +117,20 @@
       "description": "The System counted the times you left. Stamina +1.",
       "deed": { "on": "mark", "tag": "fled", "atLeast": 3 },
       "bonus": { "stat": "stamina", "amount": 1 }
+    },
+    {
+      "id": "brink",
+      "name": "Brink",
+      "description": "The System counted two wins taken with almost nothing left. Stamina +1.",
+      "deed": { "on": "mark", "tag": "clutch", "atLeast": 2 },
+      "bonus": { "stat": "stamina", "amount": 1 }
+    },
+    {
+      "id": "hexer",
+      "name": "Hexer",
+      "description": "The System counted four curses that landed. Intellect +1.",
+      "deed": { "on": "mark", "id": "hexed", "atLeast": 4 },
+      "bonus": { "stat": "intellect", "amount": 1 }
     }
   ]
 }

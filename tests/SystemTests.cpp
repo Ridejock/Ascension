@@ -1130,6 +1130,7 @@ void TestPlaystyleTitles()
     Hero clean = StartHero(data);
     clean.NoteVictory(0, 20, 40, 3);
     Check(HasId(clean.TitleOffers(), "unscathed"), "a fight that dealt no damage earns Unscathed");
+    Check(!HasId(clean.TitleOffers(), "brink"), "a win at half health is not a close one");
     Check(SystemCount(clean.System(), SystemEventKind::Mark, "", "gold") == 3,
           "the victory's gold is counted");
     Check(!HasId(clean.TitleOffers(), "runner"), "a win is not a flee");
@@ -1139,6 +1140,115 @@ void TestPlaystyleTitles()
     Check(!HasId(left.TitleOffers(), "runner"), "two retreats are short of Runner");
     left.NoteFlee();
     Check(HasId(left.TitleOffers(), "runner"), "the third retreat earns Runner");
+
+    Hero brink = StartHero(data);
+    if (brink.IsReady()) {
+        const i32 stamina = brink.Attributes().Stamina;
+        bool firstClose = false;
+        for (i32 n = 0; n < 2; ++n) {
+            Battle fight(data, std::make_unique<AgilityRoundModel>());
+            Check(fight.Start("fighter", 1, "wolf", why), "a wolf fight can be taken to the brink");
+            i32 strikes = 0;
+            for (i32 step = 0; step < 40 && fight.Result() == BattleResult::Ongoing; ++step) {
+                if (fight.Actor() == CombatantSide::Player) {
+                    const i32 hp = fight.Player().Hp;
+                    const i32 maxHp = fight.Player().MaxHp;
+                    const bool low = hp > 0 && maxHp > 0 &&
+                                     static_cast<i64>(hp) * 100 <=
+                                         static_cast<i64>(maxHp) * data.GetSystem().ClutchPercent;
+                    const ActionResult action =
+                        (low || strikes < 2) ? fight.UseSkill("strike") : fight.Wait();
+                    if (action.Accepted && action.SkillId == "strike")
+                        ++strikes;
+                    if (!action.Accepted) {
+                        std::printf("    player action refused: %s\n", action.Text.c_str());
+                        break;
+                    }
+                } else {
+                    const ActionResult bite = fight.EnemyAct();
+                    if (!bite.Accepted && fight.Result() == BattleResult::Ongoing) {
+                        std::printf("    wolf action refused: %s\n", bite.Text.c_str());
+                        break;
+                    }
+                }
+            }
+            const bool close = fight.Result() == BattleResult::Victory && fight.PlayerHurt() > 0 &&
+                               fight.Player().Hp > 0 && fight.Player().MaxHp > 0 &&
+                               static_cast<i64>(fight.Player().Hp) * 100 <=
+                                   static_cast<i64>(fight.Player().MaxHp) *
+                                       data.GetSystem().ClutchPercent;
+            Check(close, "the wolf fight is won with almost nothing left");
+            if (!close) {
+                std::printf("    hp %d/%d hurt %d result %d\n", fight.Player().Hp,
+                            fight.Player().MaxHp, fight.PlayerHurt(),
+                            static_cast<int>(fight.Result()));
+            }
+            brink.NoteVictory(fight.PlayerHurt(), fight.Player().Hp, fight.Player().MaxHp,
+                              fight.Gold());
+            if (n == 0) {
+                firstClose = close;
+                Check(!HasId(brink.TitleOffers(), "brink"), "one close win is short of Brink");
+            }
+        }
+        Check(firstClose && HasId(brink.TitleOffers(), "brink"),
+              "the second close win earns Brink");
+        Check(!HasId(brink.TitleOffers(), "unscathed"),
+              "a close win took damage, so it is not clean");
+        const std::vector<std::string> brinkNotice = brink.TakeNotices();
+        Check(NoticeNames(brinkNotice, "Brink"), "the System names Brink");
+        Check(brink.AcceptTitle("brink", why) && brink.EquipTitle("brink", why) &&
+                  brink.Attributes().Stamina == stamina + 1,
+              "wearing Brink adds one stamina");
+    }
+
+    Hero hexer = StartHero(data);
+    if (hexer.IsReady()) {
+        const i32 intellect = hexer.Attributes().Intellect;
+        HabitNote exposed;
+        exposed.Kind = std::string(kHabitStatus);
+        exposed.Id = "exposed";
+        exposed.Amount = 1;
+        for (i32 n = 0; n < 6; ++n)
+            hexer.NoteHabit(exposed);
+        Check(!HasId(hexer.TitleOffers(), "hexer"),
+              "a status that is not the curse does not earn Hexer");
+        i32 curses = 0;
+        for (i32 fightNo = 0; fightNo < 3 && curses < 4; ++fightNo) {
+            Battle fight(data, std::make_unique<AgilityRoundModel>());
+            Check(fight.Start("mage", 1, "wolf", why), "a mage can curse a wolf");
+            for (i32 step = 0; step < 20 && fight.Result() == BattleResult::Ongoing && curses < 4;
+                 ++step) {
+                if (fight.Actor() != CombatantSide::Player) {
+                    fight.EnemyAct();
+                    continue;
+                }
+                const ActionResult cast = fight.UseSkill("hex");
+                if (!cast.Accepted) {
+                    std::printf("    hex refused: %s\n", cast.Text.c_str());
+                    break;
+                }
+                for (const HabitNote& note : fight.Habits()) {
+                    if (note.Kind != std::string(kHabitStatus) || note.Id != "hexed")
+                        continue;
+                    if (curses == 3)
+                        Check(!HasId(hexer.TitleOffers(), "hexer"),
+                              "three curses are short of Hexer");
+                    hexer.NoteHabit(note);
+                    ++curses;
+                }
+            }
+        }
+        Check(curses >= 4 && HasId(hexer.TitleOffers(), "hexer"),
+              "four curses from the fight earn Hexer");
+        if (curses < 4)
+            std::printf("    curses %d\n", curses);
+        const std::vector<std::string> hexerNotice = hexer.TakeNotices();
+        Check(NoticeNames(hexerNotice, "Hexer"), "the System names Hexer");
+        Check(hexer.AcceptTitle("hexer", why) && hexer.EquipTitle("hexer", why) &&
+                  hexer.Attributes().Intellect == intellect + 1,
+              "wearing Hexer adds one intellect");
+        Check(!HasId(hexer.TitleOffers(), "brink"), "cursing a wolf is not a close win");
+    }
 
     Hero host = StartHero(data);
     host.GrantXp(60);

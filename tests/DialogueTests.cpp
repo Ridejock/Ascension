@@ -887,6 +887,19 @@ void TestTitleSenseFiles()
     }
 }
 
+bool LineHas(const DialogueDef* talk, const char* titleId, const char* fragment)
+{
+    if (talk == nullptr)
+        return false;
+    for (const TitleSenseLine& line : talk->Sense.Lines) {
+        if (line.TitleId == titleId)
+            return line.Line.find(fragment) != std::string::npos &&
+                   line.Line.find("Brink") == std::string::npos &&
+                   line.Line.find("Hexer") == std::string::npos;
+    }
+    return false;
+}
+
 bool HasHeard(const DialogueDef& talk, const char* titleId)
 {
     for (const TitleSenseLine& line : talk.Sense.Lines) {
@@ -899,9 +912,9 @@ bool HasHeard(const DialogueDef& talk, const char* titleId)
 void ExpectVillageRumors(const DialogueDef* talk, f32 seconds, const char* who)
 {
     Check(talk != nullptr && !talk->SeesTitles && talk->HearsRumors() &&
-              talk->HearsAfterSeconds == seconds && talk->Sense.Lines.size() == 7,
+              talk->HearsAfterSeconds == seconds && talk->Sense.Lines.size() == 9,
           who);
-    if (talk == nullptr || talk->Sense.Lines.size() < 7)
+    if (talk == nullptr || talk->Sense.Lines.size() < 9)
         return;
     Check(talk->Sense.Lines[0].When == TitleSenseWhen::Heard &&
               talk->Sense.Lines[0].TitleId == "wolf_cull",
@@ -910,7 +923,8 @@ void ExpectVillageRumors(const DialogueDef* talk, f32 seconds, const char* who)
               talk->Sense.Lines[1].TitleId == "beast_hunter",
           who);
     Check(HasHeard(*talk, "crusher") && HasHeard(*talk, "warden") && HasHeard(*talk, "mender") &&
-              HasHeard(*talk, "unscathed") && HasHeard(*talk, "runner"),
+              HasHeard(*talk, "unscathed") && HasHeard(*talk, "runner") &&
+              HasHeard(*talk, "brink") && HasHeard(*talk, "hexer"),
           who);
     for (const TitleSenseLine& line : talk->Sense.Lines) {
         Check(line.When == TitleSenseWhen::Heard && line.Line.find("{title.") == std::string::npos,
@@ -1061,6 +1075,12 @@ void TestVillageSense()
               crusher.Line.find("counter owes you gold") != std::string::npos &&
               crusher.Line.find("Crusher") == std::string::npos,
           "Pell hints at Crusher and does not say the name");
+    Check(LineHas(pell, "brink", "last of it") && LineHas(bram, "brink", "nearly kept you") &&
+              LineHas(calder, "brink", "took you to nothing"),
+          "the close-win rumor hints and does not name the title");
+    Check(LineHas(pell, "hexer", "still on them") && LineHas(bram, "hexer", "curse take hold") &&
+              LineHas(calder, "hexer", "into the water"),
+          "the curse rumor hints and does not name the title");
     if (calder != nullptr) {
         World world;
         Check(Enter(*calder, world) && world.Node == "calder_greet",
