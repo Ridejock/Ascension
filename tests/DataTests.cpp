@@ -3185,7 +3185,8 @@ void CheckCampaignMaps(const char* dir)
 
     Check(data.FindMap("fixture_a") == nullptr && data.FindMap("fixture_b") == nullptr,
           "the shipped maps are not the fixtures");
-    Check(data.GetMaps().size() == 12, "a hub, the road, the sluice, the hollow, and eight barrow rooms");
+    Check(data.GetMaps().size() == 13,
+          "a hub, the road, the sluice, the hollow, the yard, and eight barrow rooms");
     const MapDef* hub = data.FindMap("hub");
     i32 hubs = 0;
     for (const MapDef& map : data.GetMaps()) {
@@ -3195,12 +3196,13 @@ void CheckCampaignMaps(const char* dir)
     Check(hubs == 1 && hub != nullptr && hub->Hub, "one hub, and its id is hub");
     if (hub == nullptr)
         return;
-    Check(hub->Start.X == 8 && hub->Start.Y == 14 && hub->Spawns.empty() && hub->Links.size() == 3 &&
+    Check(hub->Start.X == 8 && hub->Start.Y == 14 && hub->Spawns.empty() && hub->Links.size() == 4 &&
               hub->Links[0].Map == "overland" && hub->Links[1].Map == "sluice" &&
               hub->Links[1].Tile.X == 0 && hub->Links[1].Tile.Y == 9 &&
               hub->Links[2].Map == "charcoal" && hub->Links[2].Tile.X == 2 &&
-              hub->Links[2].Tile.Y == 19,
-          "the hub starts on its rest, leaves east to the road, west to the sluice, and south to the hollow");
+              hub->Links[2].Tile.Y == 19 && hub->Links[3].Map == "yard" &&
+              hub->Links[3].Tile.X == 9 && hub->Links[3].Tile.Y == 0,
+          "the hub starts on its rest, leaves east to the road, west to the sluice, south to the hollow, and north to the yard");
     const MapPoint* rest = FindPoint(*hub, MapPointKind::Rest);
     const MapPoint* talk = FindPoint(*hub, MapPointKind::Talk);
     const MapPoint* shop = FindPoint(*hub, MapPointKind::Shop);
@@ -3285,6 +3287,11 @@ void CheckCampaignMaps(const char* dir)
               charcoal->Spawns[0].Id == "pit_boar" && charcoal->Spawns[0].Encounter == "pit_boar" &&
               charcoal->Links.size() == 1 && charcoal->Links[0].Map == "hub",
           "the hollow is one boar and a door back to the hub");
+    const MapDef* yard = data.FindMap("yard");
+    Check(yard != nullptr && !yard->Hub && yard->Spawns.size() == 1 &&
+              yard->Spawns[0].Id == "yard_wolf" && yard->Spawns[0].Encounter == "yard_wolf" &&
+              yard->Links.size() == 1 && yard->Links[0].Map == "hub",
+          "the yard is one wolf and a door back to the hub");
     const char* rooms[] = {"barrow_1", "barrow_2", "barrow_3", "barrow_4",
                            "barrow_5", "barrow_6", "barrow_7", "barrow_side"};
     for (const char* id : rooms) {
@@ -3309,7 +3316,7 @@ void CheckCampaignMaps(const char* dir)
             bruteRoom = &map;
         }
     }
-    Check(spawns == static_cast<i32>(data.GetEncounters().size()) && spawns == 12,
+    Check(spawns == static_cast<i32>(data.GetEncounters().size()) && spawns == 13,
           "one spawn for each encounter");
     Check(noFlee == 1 && brute != nullptr && bruteRoom != nullptr && brute->Id == "barrow_brute" &&
               brute->Encounter == "barrow_brute" && bruteRoom->Id == "barrow_7",

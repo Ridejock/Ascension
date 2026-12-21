@@ -387,6 +387,29 @@ void TestFangOnce()
     Check(second.empty() && found.size() == 1, "a later dire wolf does not drop the fang again");
 }
 
+void TestCordOnce()
+{
+    Database data = Loaded(ASCENSION_SHIPPED_DATA_DIR, "shipped data loads for the cord");
+    if (!data.IsLoaded())
+        return;
+    Inventory bag;
+    std::string error;
+    Check(bag.Start(data, error), "the bag starts for the cord");
+    if (!error.empty())
+        std::printf("    %s\n", error.c_str());
+    std::vector<std::string> found;
+    const std::vector<std::string> killed{"yard_wolf"};
+    const std::vector<std::string> first = bag.TakeDrops(killed, found);
+    bool held = false;
+    for (i32 slot = 0; slot < bag.BagSlots(); ++slot) {
+        if (bag.BagAt(slot).Id == "trail_cord")
+            held = true;
+    }
+    Check(first.size() == 1 && first[0] == "The wolf falls. A worn cord slides free." && held,
+          "the yard wolf drops the Trail Cord");
+    Check(found.empty(), "an uncommon cord is not stored on the mythic found list");
+}
+
 bool HasStatus(const PartyFoe& foe, std::string_view id)
 {
     for (const std::string& status : foe.Statuses) {
@@ -658,6 +681,7 @@ int main()
     TestBossCannotFlee();
     TestFoeWoundRoundTrip();
     TestFangOnce();
+    TestCordOnce();
     TestPartyAndAuras();
     TestRosterStart();
     TestFleeKeepsTheWound();

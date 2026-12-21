@@ -1143,6 +1143,7 @@ void TestRoute()
     const RouteExpect expect[] = {
         {RouteStepKind::Rest, "", false, "hub"},
         {RouteStepKind::Fight, "sluice_wolf", true, "sluice"},
+        {RouteStepKind::Fight, "yard_wolf", true, "yard"},
         {RouteStepKind::Fight, "pit_boar", true, "charcoal"},
         {RouteStepKind::Fight, "wolf", false, "overland"},
         {RouteStepKind::Fight, "bandit", false, "barrow_1"},
@@ -1182,8 +1183,8 @@ void TestRoute()
     Check(error.empty() && !rows.empty(), "the fighter route builds");
     const char* mainOrder[] = {"Wolf", "Bandit", "Tomb Moth", "Bone Archer", "Barrow Sentry",
                                "Bear", "Oathkeeper Varn", "Cairn Warden", "Barrow Brute"};
-    const char* fangOrder[] = {"Sluice Wolf", "Pit Boar", "Wolf", "Bandit", "Tomb Moth", "Bone Archer",
-                               "Barrow Sentry", "Bear", "Wolf Pack", "Oathkeeper Varn",
+    const char* fangOrder[] = {"Sluice Wolf", "Yard Wolf", "Pit Boar", "Wolf", "Bandit", "Tomb Moth",
+                               "Bone Archer", "Barrow Sentry", "Bear", "Wolf Pack", "Oathkeeper Varn",
                                "Cairn Warden", "Barrow Brute"};
     i32 mainCount = 0;
     i32 fangCount = 0;
@@ -1318,6 +1319,32 @@ void TestCharcoalKeys()
           "the charcoal walk skips the title and stays on the map");
 }
 
+void TestYardKeys()
+{
+    const fs::path root = ASCENSION_SOURCE_DIR;
+    const fs::path keysPath = root / "playtest/yard/walk.keys";
+    const fs::path commandsPath = root / "playtest/yard/commands.txt";
+    std::ifstream commandsIn(commandsPath);
+    const std::string commands((std::istreambuf_iterator<char>(commandsIn)),
+                               std::istreambuf_iterator<char>());
+    Check(commandsIn &&
+              commands.find("--keys-file playtest/yard/walk.keys") != std::string::npos,
+          "the yard command names the walk");
+    Check(commands.find("--save-dir /tmp/ascension-yard") != std::string::npos,
+          "the yard command uses a throwaway save folder");
+    Check(commands.find("AppData") == std::string::npos && commands.find("Ridejock") == std::string::npos,
+          "the yard command leaves the per-user save alone");
+
+    std::string why;
+    PlaytestOptions options;
+    Check(Parse({"--keys-file", keysPath.string(), "--save-dir", "/tmp/ascension-yard"}, options,
+                why),
+          "the yard key file parses");
+    Check(options.SaveDir == "/tmp/ascension-yard" && !options.Keys.empty() &&
+              options.SkipsFront() && options.OpensOverland(),
+          "the yard walk skips the title and stays on the map");
+}
+
 void TestArtPackFlag()
 {
     std::string why;
@@ -1385,6 +1412,7 @@ int main()
     TestPellRumorKeys();
     TestSluiceKeys();
     TestCharcoalKeys();
+    TestYardKeys();
     TestSimRates();
     TestChainCarry();
     TestRoute();

@@ -1,0 +1,5 @@
+# Pell's crate-yard errand, from the inn rest through the wolf and back to his thanks.
+# Throwaway save folder. The per-user save is not read or written.
+# On Windows, pass --save-dir %TEMP%\ascension-yard.
+
+./build/debug/bin/Ascension --save-dir /tmp/ascension-yard --keys-file playtest/yard/walk.keys --transcript /tmp/ascension-yard.txt
