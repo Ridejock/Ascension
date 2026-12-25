@@ -39,6 +39,32 @@
       "color": "#7F9AA3"
     },
     {
+      "id": "yard_wolf",
+      "name": "Yard Wolf",
+      "tags": ["beast"],
+      "description": "A lean wolf nosing the crates north of the shop.",
+      "level": 1,
+      "stats": {
+        "stamina": 10,
+        "strength": 6,
+        "defense": 2,
+        "agility": 6,
+        "intellect": 0,
+        "will": 0
+      },
+      "skills": ["bite"],
+      "experience": 8,
+      "gold": 4,
+      "unique": true,
+      "color": "#8A6A4A",
+      "drops": [
+        {
+          "item": "trail_cord",
+          "message": "The wolf falls. A worn cord slides free."
+        }
+      ]
+    },
+    {
       "id": "pit_boar",
       "name": "Pit Boar",
       "tags": ["beast"],

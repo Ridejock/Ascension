@@ -63,6 +63,12 @@
       "name": "Pit Boar",
       "zone": "Charcoal Hollow",
       "enemies": ["pit_boar"]
+    },
+    {
+      "id": "yard_wolf",
+      "name": "Yard Wolf",
+      "zone": "Crate Yard",
+      "enemies": ["yard_wolf"]
     }
   ]
 }

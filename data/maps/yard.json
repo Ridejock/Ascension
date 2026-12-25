@@ -1,0 +1,38 @@
+{
+  "map": {
+    "id": "yard",
+    "rows": [
+      "TTTTTTTTTTTTTTTT",
+      "T..............T",
+      "T..............T",
+      "T..%%%....%%%..T",
+      "T..%%%....%%%..T",
+      "T..............T",
+      "T..............T",
+      "T..............T",
+      "T..............T",
+      "TTTTTTT,TTTTTTTT"
+    ],
+    "legend": {
+      ".": "grass",
+      ",": "path",
+      "%": "rubble",
+      "T": "tree"
+    },
+    "start": { "x": 7, "y": 8 },
+    "spawns": [
+      {
+        "id": "yard_wolf",
+        "tile": { "x": 7, "y": 4 },
+        "encounter": "yard_wolf"
+      }
+    ],
+    "links": [
+      {
+        "tile": { "x": 7, "y": 9 },
+        "map": "hub",
+        "arrival": { "x": 9, "y": 1 }
+      }
+    ]
+  }
+}

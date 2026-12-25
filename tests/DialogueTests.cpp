@@ -523,6 +523,135 @@ void TestBram()
     Check(Enter(*bram, after) && after.Node == "bram_after", "the next talk is the quiet pit");
 }
 
+void TestPellErrand()
+{
+    Database data(kShipped);
+    DataError error;
+    Check(data.Load(&error), "shipped data loads Pell's errand");
+    if (!error.Message.empty())
+        std::printf("    %s\n", error.Message.c_str());
+    const DialogueDef* pell = data.FindDialogue("pell");
+    Check(pell != nullptr && data.GetShop().Dialogue == "pell", "shipped data has Pell");
+    if (pell == nullptr)
+        return;
+
+    World world;
+    TalkMove move;
+    Check(Enter(*pell, world) && world.Node == "pell_greet_a",
+          "Pell still opens on the shop greeting");
+    const DialogueChoice* browse = VisibleChoice(*pell, world, 0);
+    const DialogueChoice* rumor = VisibleChoice(*pell, world, 1);
+    const DialogueChoice* pass = VisibleChoice(*pell, world, 2);
+    const DialogueChoice* take = VisibleChoice(*pell, world, 3);
+    const DialogueChoice* where = VisibleChoice(*pell, world, 4);
+    Check(browse != nullptr && browse->Action == "shop_open" && browse->Text == "Browse wares",
+          "the greeting still opens the shop");
+    Check(rumor != nullptr && rumor->Text == "Heard any rumors?",
+          "the greeting still offers the rumor");
+    Check(pass != nullptr && pass->Text == "Just passing through.",
+          "the greeting can still leave");
+    Check(take != nullptr && take->Text == "I'll see it off." && take->Next == "pell_take",
+          "the greeting offers the crate errand");
+    Check(where != nullptr && where->Text == "Where is the yard?" && where->Next == "pell_where",
+          "the greeting can point to the yard");
+
+    Check(Pick(*pell, world, 3, move) && world.Node == "pell_take" && HasFlag(world, "crates_asked"),
+          "taking the errand sets crates_asked");
+    const DialogueNode* taken = pell->FindNode("pell_take");
+    Check(taken != nullptr && taken->Line.find("North") != std::string::npos,
+          "the errand points north");
+    Check(Pick(*pell, world, -1, move) && move.Step == TalkStep::Ended, "the errand line ends");
+
+    World waiting = world;
+    Check(Enter(*pell, waiting) && waiting.Node == "pell_waiting",
+          "an open errand waits on the wolf");
+    const DialogueChoice* waitingShop = VisibleChoice(*pell, waiting, 0);
+    Check(waitingShop != nullptr && waitingShop->Action == "shop_open",
+          "an open errand still opens the shop");
+
+    World asked;
+    Check(Enter(*pell, asked) && Pick(*pell, asked, 4, move) && asked.Node == "pell_where" &&
+              HasFlag(asked, "crates_asked"),
+          "asking where opens the other branch");
+    const DialogueNode* place = pell->FindNode("pell_where");
+    Check(place != nullptr && place->Line.find("Not the barrow") != std::string::npos,
+          "Pell separates the yard from the barrow");
+
+    World shop;
+    Check(Enter(*pell, shop) && Pick(*pell, shop, 0, move) && move.Step == TalkStep::Action &&
+              move.Action == "shop_open",
+          "Browse wares still returns shop_open");
+
+    World done;
+    done.Defeated.push_back("yard_wolf");
+    Check(Enter(*pell, done) && done.Node == "pell_done" && HasFlag(done, "crates_done"),
+          "a felled yard wolf opens the thanks and closes the errand");
+    const DialogueNode* thanks = pell->FindNode("pell_done");
+    Check(thanks != nullptr && thanks->Line.find("cord is yours") != std::string::npos,
+          "the thanks names the found cord");
+    Check(Pick(*pell, done, 0, move) && move.Step == TalkStep::Ended, "the thanks ends");
+
+    World after = done;
+    Check(Enter(*pell, after) && after.Node == "pell_after", "the next talk is the quiet crates");
+    Check(!HasFlag(after, "crates_asked") || HasFlag(after, "crates_done"),
+          "the closed errand stays closed");
+    const DialogueChoice* afterShop = VisibleChoice(*pell, after, 0);
+    Check(afterShop != nullptr && afterShop->Action == "shop_open",
+          "the quiet counter still opens the shop");
+    Check(Enter(*pell, after) && after.Node == "pell_after" && HasFlag(after, "crates_done"),
+          "a second talk does not open the thanks again");
+
+    World fang;
+    fang.Found.push_back("alphas_fang");
+    Check(Enter(*pell, fang) && fang.Node == "pell_greet_b",
+          "the Fang greeting still starts before the errand");
+    const DialogueChoice* fangTake = VisibleChoice(*pell, fang, 3);
+    Check(fangTake != nullptr && fangTake->Next == "pell_take",
+          "the Fang greeting can still take the errand");
+    const DialogueChoice* fangShop = VisibleChoice(*pell, fang, 1);
+    Check(fangShop != nullptr && fangShop->Action == "shop_open",
+          "the Fang greeting still opens the shop");
+
+    World fangDone = done;
+    fangDone.Found.push_back("alphas_fang");
+    Check(Enter(*pell, fangDone) && fangDone.Node == "pell_after_fang",
+          "a finished errand still notices the Fang");
+
+    const fs::path dir = fs::temp_directory_path() / "ascension-crates-save";
+    std::error_code removeError;
+    fs::remove_all(dir, removeError);
+    fs::create_directories(dir);
+    RunState run;
+    run.Career.ClassId = "fighter";
+    run.Flags = world.Flags;
+    run.Flags.push_back("crates_done");
+    run.Defeated.push_back("yard_wolf");
+    RunSave saves(dir);
+    std::string why;
+    Check(saves.Write(run, why), "the crate flags are written");
+    if (!why.empty())
+        std::printf("    %s\n", why.c_str());
+    const RunLoad loaded = saves.Read();
+    bool askedSaved = false;
+    bool doneSaved = false;
+    for (const std::string& flag : loaded.Run.Flags) {
+        if (flag == "crates_asked")
+            askedSaved = true;
+        if (flag == "crates_done")
+            doneSaved = true;
+    }
+    Check(static_cast<bool>(loaded) && askedSaved && doneSaved && loaded.Run.Defeated.size() == 1 &&
+              loaded.Run.Defeated[0] == "yard_wolf",
+          "the errand flags and the felled wolf come back");
+    World restored;
+    restored.Flags = loaded.Run.Flags;
+    restored.Defeated = loaded.Run.Defeated;
+    restored.Found = loaded.Run.Found;
+    Check(Enter(*pell, restored) && restored.Node == "pell_after",
+          "a loaded closed errand stays on the quiet crates");
+    fs::remove_all(dir, removeError);
+}
+
 TitleFact MakeFact(const char* id, const char* name, const char* description, bool owned,
                    bool equipped, i32 slot)
 {
@@ -1412,6 +1541,7 @@ int main()
     TestShipped();
     TestCalder();
     TestBram();
+    TestPellErrand();
     std::printf("%s: %d failure(s)\n", g_Failures == 0 ? "Passed" : "Failed", g_Failures);
     return g_Failures == 0 ? 0 : 1;
 }

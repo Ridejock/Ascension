@@ -3,7 +3,7 @@
     "id": "hub",
     "hub": true,
     "rows": [
-      "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+      "TTTTTTTTT,TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
       "T......................................T",
       "TT~~~~~T..#############....#########...T",
       "T.~~~~~T..#+++++++++++#....#+++++++#...T",
@@ -48,6 +48,11 @@
         "tile": { "x": 2, "y": 19 },
         "map": "charcoal",
         "arrival": { "x": 7, "y": 1 }
+      },
+      {
+        "tile": { "x": 9, "y": 0 },
+        "map": "yard",
+        "arrival": { "x": 7, "y": 8 }
       }
     ],
     "points": [

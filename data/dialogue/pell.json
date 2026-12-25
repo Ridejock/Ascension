@@ -46,6 +46,48 @@
     },
     "nodes": [
       {
+        "id": "pell_after_fang",
+        "line": "The crates can sit out again./Don't take that fang out. I can feel it.",
+        "note": "the yard is quiet, and the fang still sits wrong.",
+        "requires": ["crates_done", "found.alphas_fang"],
+        "choices": [
+          { "text": "Browse wares", "action": "shop_open" },
+          { "text": "The wolf had it.", "next": "pell_fang_1" },
+          { "text": "Just passing through.", "next": "pell_bye" }
+        ]
+      },
+      {
+        "id": "pell_after",
+        "line": "The crates can sit out again./Buy something, or don't.",
+        "note": "the yard is quiet and he is back to the counter.",
+        "requires": ["crates_done"],
+        "choices": [
+          { "text": "Browse wares", "action": "shop_open" },
+          { "text": "Heard any rumors?", "next": "pell_rumor_1" },
+          { "text": "Just passing through.", "next": "pell_bye" }
+        ]
+      },
+      {
+        "id": "pell_done",
+        "line": "Quiet, then. The cord is yours./The crates can sit out again.",
+        "note": "relief, said like a fact.",
+        "requires": ["defeated.yard_wolf"],
+        "sets": ["crates_done"],
+        "choices": [
+          { "text": "Glad the yard is quiet.", "end": true }
+        ]
+      },
+      {
+        "id": "pell_waiting",
+        "line": "Still in the yard. North, past/the shop. You will see the crates.",
+        "note": "he has already pointed the way.",
+        "requires": ["crates_asked"],
+        "choices": [
+          { "text": "Browse wares", "action": "shop_open" },
+          { "text": "I'm going.", "end": true }
+        ]
+      },
+      {
         "id": "pell_greet_b",
         "line": "Back again, what's that you've got?/No. Don't take it out. I can feel it.",
         "note": "rare unease; the grumble drops away.",
@@ -53,7 +95,9 @@
         "choices": [
           { "text": "The wolf had it.", "next": "pell_fang_1" },
           { "text": "Browse wares", "action": "shop_open" },
-          { "text": "Just passing through.", "next": "pell_bye" }
+          { "text": "Just passing through.", "next": "pell_bye" },
+          { "text": "I'll see it off.", "next": "pell_take" },
+          { "text": "Where is the yard?", "next": "pell_where" }
         ]
       },
       {
@@ -64,7 +108,9 @@
         "choices": [
           { "text": "Browse wares", "action": "shop_open" },
           { "text": "Heard any rumors?", "next": "pell_rumor_1" },
-          { "text": "Just passing through.", "next": "pell_bye" }
+          { "text": "Just passing through.", "next": "pell_bye" },
+          { "text": "I'll see it off.", "next": "pell_take" },
+          { "text": "Where is the yard?", "next": "pell_where" }
         ]
       },
       {
@@ -126,6 +172,23 @@
         "line": "Mind the barrow. And your knees./Trust me on the knees.",
         "note": "fond and gruff.",
         "choices": []
+      },
+      {
+        "id": "pell_take",
+        "line": "Good. North, past the shop./Come back when the crates are quiet.",
+        "note": "he treats the promise as a job.",
+        "sets": ["crates_asked"],
+        "choices": []
+      },
+      {
+        "id": "pell_where",
+        "line": "Not the barrow. North, through the trees./A yard behind the crates. One wolf.",
+        "note": "he separates this job from the hills.",
+        "sets": ["crates_asked"],
+        "choices": [
+          { "text": "I'll go.", "end": true },
+          { "text": "Not tonight.", "next": "pell_bye" }
+        ]
       }
     ]
   }
