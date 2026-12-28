@@ -206,6 +206,26 @@
       ]
     },
     {
+      "id": "hexbound",
+      "name": "Hexbound",
+      "description": "A {from} who kept the curse on the foe. The System offers this at level {evolveLevel}.",
+      "evolvesFrom": "mage",
+      "evolveLevel": 5,
+      "offer": "meld",
+      "rarity": "rare",
+      "meld": { "on": "mark", "id": "hexed", "atLeast": 8 },
+      "bonus": { "intellect": 3, "will": 3, "stamina": 2 },
+      "growth": {
+        "stamina": 2,
+        "defense": 1,
+        "agility": 1,
+        "intellect": 2,
+        "will": 2
+      },
+      "skills": ["malison"],
+      "passives": ["hexcraft"]
+    },
+    {
       "id": "rogue",
       "name": "Rogue",
       "description": "An assassin and a scout. At level {pathLevel}, a {name} becomes a {paths}.",
