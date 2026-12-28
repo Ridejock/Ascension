@@ -545,6 +545,29 @@
       ]
     },
     {
+      "id": "malison",
+      "name": "Malison",
+      "description": "A deeper {school} curse. A {deep.ifTargetHas} foe takes a second hit, and the curse leaves {blight.status}.",
+      "kind": "active",
+      "target": "enemy",
+      "school": "arcane",
+      "focusCost": 3,
+      "effects": [
+        { "id": "hit", "trigger": "onUse", "op": "damage", "power": 8, "scaling": "intellect" },
+        { "id": "deep", "trigger": "onUse", "op": "damage", "power": 12, "scaling": "intellect", "ifTargetHas": "hexed" },
+        { "id": "blight", "trigger": "onHit", "op": "applyStatus", "status": "hexed" }
+      ]
+    },
+    {
+      "id": "hexcraft",
+      "name": "Hexcraft",
+      "description": "{mind.stat} +{mind.amount}.",
+      "kind": "passive",
+      "effects": [
+        { "id": "mind", "trigger": "always", "op": "stat", "stat": "intellect", "amount": 2 }
+      ]
+    },
+    {
       "id": "stab",
       "name": "Stab",
       "description": "A quick blade. It scales with {hit.scaling}.",

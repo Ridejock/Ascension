@@ -1727,18 +1727,26 @@ void TestShippedStarters()
     const auto magePaths = data.EvolutionsOf("mage");
     const auto roguePaths = data.EvolutionsOf("rogue");
     const auto clericPaths = data.EvolutionsOf("cleric");
-    Check(magePaths.size() == 2 && magePaths[0]->Id == "elementalist" &&
-              magePaths[0]->EvolveLevel == 5 && magePaths[1]->Id == "warlock" &&
-              magePaths[1]->EvolveLevel == 5 && roguePaths.size() == 2 &&
-              roguePaths[0]->Id == "assassin" && roguePaths[1]->Id == "scout" &&
-              clericPaths.size() == 2 && clericPaths[0]->Id == "priest" &&
-              clericPaths[1]->Id == "templar",
-          "each new starter evolves at level 5 into the pair named in the file");
+    Check(magePaths.size() == 3 && magePaths[0]->Id == "elementalist" &&
+              magePaths[0]->EvolveLevel == 5 && magePaths[0]->Offer == EvolutionOffer::Guaranteed &&
+              magePaths[1]->Id == "warlock" && magePaths[1]->EvolveLevel == 5 &&
+              magePaths[1]->Offer == EvolutionOffer::Guaranteed && magePaths[2]->Id == "hexbound" &&
+              magePaths[2]->EvolveLevel == 5 && magePaths[2]->Offer == EvolutionOffer::Meld &&
+              roguePaths.size() == 2 && roguePaths[0]->Id == "assassin" &&
+              roguePaths[1]->Id == "scout" && clericPaths.size() == 2 &&
+              clericPaths[0]->Id == "priest" && clericPaths[1]->Id == "templar",
+          "mage keeps the two guaranteed paths and appends the hexbound meld");
     Check(elementalist->Skills.size() == 1 && elementalist->Passives.size() == 1 &&
               warlock->Skills.size() == 1 && warlock->Passives.size() == 1 &&
               assassin->Skills.size() == 1 && scout->Skills.size() == 1 &&
               priest->Skills.size() == 1 && templar->Skills.size() == 1,
           "each evolution adds one skill and one passive");
+    const ClassDef* hexbound = data.FindClass("hexbound");
+    Check(hexbound != nullptr && hexbound->Skills.size() == 1 && hexbound->Passives.size() == 1 &&
+              hexbound->Skills[0].Id == "malison" && hexbound->Passives[0].Id == "hexcraft" &&
+              hexbound->Meld.On == DeedOn::Mark && hexbound->Meld.Id == "hexed" &&
+              hexbound->Meld.AtLeast == 8 && hexbound->Rarity == "rare",
+          "hexbound is the mage hexed meld and grants malison and hexcraft");
     const auto fighterPaths = data.EvolutionsOf("fighter");
     Check(fighterPaths.size() == 4 && fighterPaths[0]->Id == "berserker" &&
               fighterPaths[0]->Offer == EvolutionOffer::Guaranteed &&

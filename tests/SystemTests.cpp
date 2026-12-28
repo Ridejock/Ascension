@@ -83,6 +83,9 @@ Hero StartHero(const Database& data)
     return hero;
 }
 
+bool HasId(const std::vector<std::string>& ids, std::string_view id);
+bool NoticeNames(const std::vector<std::string>& lines, std::string_view name);
+
 void TestBusDispatch()
 {
     Database data = Sample();
@@ -650,6 +653,275 @@ void TestReaver()
               recovered.SystemSkillOffers()[0] == "wide_swing" && recoveredPaths.size() == 3 &&
               recoveredPaths[2] == "reaver",
           "stored crush uses offer cleave and reaver on load");
+}
+
+void NoteHexed(Hero& hero, i32 count)
+{
+    HabitNote curse;
+    curse.Kind = std::string(kHabitStatus);
+    curse.Id = "hexed";
+    curse.Amount = 1;
+    for (i32 n = 0; n < count; ++n)
+        hero.NoteHabit(curse);
+}
+
+bool SpendPool(Hero& hero, std::string_view statId, std::string& error)
+{
+    bool spent = true;
+    while (hero.ClassPool() > 0 && spent)
+        spent = hero.SpendClassPoint(statId, error);
+    return spent && hero.ClassPool() == 0;
+}
+
+void TestHexbound()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    const ClassDef* mage = data.FindClass("mage");
+    const ClassDef* elementalist = data.FindClass("elementalist");
+    const ClassDef* warlock = data.FindClass("warlock");
+    const ClassDef* hexbound = data.FindClass("hexbound");
+    Check(mage != nullptr && elementalist != nullptr && warlock != nullptr && hexbound != nullptr,
+          "the mage line has elementalist, warlock, and hexbound");
+    if (mage == nullptr || elementalist == nullptr || warlock == nullptr || hexbound == nullptr)
+        return;
+    Check(hexbound->Offer == EvolutionOffer::Meld && hexbound->EvolvesFrom == "mage" &&
+              hexbound->EvolveLevel == 5 && hexbound->Meld.On == DeedOn::Mark &&
+              hexbound->Meld.Id == "hexed" && hexbound->Meld.AtLeast == 8 &&
+              hexbound->Rarity == "rare" && elementalist->Offer == EvolutionOffer::Guaranteed &&
+              warlock->Offer == EvolutionOffer::Guaranteed,
+          "hexbound counts eight hexed marks, and the mage tracks stay guaranteed");
+    Check(hexbound->Bonus.Intellect == 3 && hexbound->Bonus.Will == 3 && hexbound->Bonus.Stamina == 2 &&
+              hexbound->Skills.size() == 1 && hexbound->Skills[0].Id == "malison" &&
+              hexbound->Passives.size() == 1 && hexbound->Passives[0].Id == "hexcraft",
+          "hexbound adds intellect, will, and stamina, then malison and hexcraft");
+    const SkillDef* malison = data.FindSkill("malison");
+    const SkillDef* hexcraft = data.FindSkill("hexcraft");
+    const EffectDef* hit = malison != nullptr ? malison->FindEffect("hit") : nullptr;
+    const EffectDef* deep = malison != nullptr ? malison->FindEffect("deep") : nullptr;
+    const EffectDef* blight = malison != nullptr ? malison->FindEffect("blight") : nullptr;
+    const EffectDef* mind = hexcraft != nullptr ? hexcraft->FindEffect("mind") : nullptr;
+    Check(malison != nullptr && malison->Kind == SkillKind::Active && malison->School == "arcane" &&
+              malison->FocusCost == 3 && hit != nullptr && hit->Power == 8 && deep != nullptr &&
+              deep->Power == 12 && deep->IfTargetHas.has_value() && *deep->IfTargetHas == "hexed" &&
+              blight != nullptr && blight->Status.has_value() && *blight->Status == "hexed",
+          "malison is a cost-3 arcane curse that hits harder on a hexed foe");
+    Check(hexcraft != nullptr && hexcraft->Kind == SkillKind::Passive && mind != nullptr &&
+              mind->Op == EffectOp::Stat && mind->Stat == "intellect" && mind->Amount == 2,
+          "hexcraft is a flat +2 intellect");
+    Check(TitleSlotCount(data, "hexbound") == 3, "rare hexbound wears three titles");
+
+    Hero plain = StartHero(data);
+    if (!plain.IsReady())
+        return;
+    std::string why;
+    Check(plain.AdoptStarter("mage", why), "the hero can start as a mage");
+    plain.GrantXp(60);
+    const std::vector<std::string> closed = plain.ChoiceIds();
+    Check(plain.Level() == 5 && closed.size() == 2 && closed[0] == "elementalist" &&
+              closed[1] == "warlock",
+          "with no hexed marks, only the guaranteed mage paths are offered");
+    for (i32 n = 0; n < 8; ++n)
+        plain.NoteUse("hex");
+    Check(plain.ChoiceIds().size() == 2 &&
+              SystemCount(plain.System(), SystemEventKind::Mark, "hexed", "") == 0,
+          "eight hex casts that never land do not open hexbound");
+    NoteHexed(plain, 7);
+    Check(plain.ChoiceIds().size() == 2, "seven hexed marks are short of the class meld");
+    HabitNote marked;
+    marked.Kind = std::string(kHabitStatus);
+    marked.Id = "marked";
+    marked.Amount = 1;
+    for (i32 n = 0; n < 8; ++n)
+        plain.NoteHabit(marked);
+    Check(plain.ChoiceIds().size() == 2, "marked foes do not open the hexed meld");
+
+    Hero cursed = StartHero(data);
+    Check(cursed.AdoptStarter("mage", why), "a second mage starts");
+    cursed.GrantXp(60);
+    NoteHexed(cursed, 8);
+    const std::vector<std::string> opened = cursed.ChoiceIds();
+    Check(opened.size() == 3 && opened[0] == "elementalist" && opened[1] == "warlock" &&
+              opened[2] == "hexbound",
+          "eight hexed marks add hexbound beside the guaranteed mage paths");
+    Check(NoticeNames(cursed.TakeNotices(), "Hexbound"), "the System names the meld");
+    Check(cursed.Choose("elementalist", why) && cursed.ClassId() == "elementalist",
+          "elementalist can still be taken after hexbound opened");
+
+    Hero escape = StartHero(data);
+    Check(escape.AdoptStarter("mage", why), "a third mage starts");
+    escape.GrantXp(60);
+    NoteHexed(escape, 8);
+    Check(escape.Choose("warlock", why) && escape.ClassId() == "warlock",
+          "warlock can still be taken after hexbound opened");
+
+    Hero taken = StartHero(data);
+    Check(taken.AdoptStarter("mage", why), "a fourth mage starts");
+    taken.GrantXp(60);
+    NoteHexed(taken, 8);
+    const StatBlock before = taken.Attributes();
+    Check(taken.Choose("hexbound", why) && taken.ClassId() == "hexbound" &&
+              taken.ChoiceIds().empty(),
+          "taking hexbound closes the path list");
+    const StatBlock sheet = data.StatsAt(*hexbound, 5);
+    const StatBlock after = taken.Attributes();
+    Check(after.Intellect == sheet.Intellect && after.Will == sheet.Will &&
+              after.Stamina == sheet.Stamina && after.Intellect == before.Intellect + 3 &&
+              after.Will == before.Will + 3 && after.Stamina == before.Stamina + 2,
+          "hexbound adds its bonus on top of the mage sheet");
+    Check(taken.TitleSlots() == 3, "the evolved mage wears the rare title bar");
+    bool ember = false;
+    bool hex = false;
+    bool aegis = false;
+    bool curseSkill = false;
+    bool cinder = false;
+    bool wither = false;
+    for (const std::string& id : taken.SkillIds()) {
+        if (id == "ember")
+            ember = true;
+        if (id == "hex")
+            hex = true;
+        if (id == "aegis")
+            aegis = true;
+        if (id == "malison")
+            curseSkill = true;
+        if (id == "cinder")
+            cinder = true;
+        if (id == "wither")
+            wither = true;
+    }
+    Check(ember && hex && aegis && curseSkill && !cinder && !wither,
+          "hexbound keeps the mage spells and adds malison");
+
+    Battle fight(data, std::make_unique<AgilityRoundModel>());
+    Check(fight.Start("hexbound", 5, "wolf", why), "a hexbound fight starts");
+    Check(fight.Player().Stats.Intellect == sheet.Intellect + 2 &&
+              fight.Player().Stats.Will == sheet.Will,
+          "hexcraft adds two intellect, and attunement does not");
+    bool fightMalison = false;
+    bool fightCinder = false;
+    for (const std::string& id : fight.PlayerSkillIds()) {
+        if (id == "malison")
+            fightMalison = true;
+        if (id == "cinder")
+            fightCinder = true;
+    }
+    Check(fightMalison && !fightCinder, "hexbound casts malison and does not gain cinder");
+
+    TempDir dir("ascension-system-hexbound");
+    RunSave saves(dir.Path);
+    RunState run;
+    taken.ExportCareer(run.Career);
+    Check(saves.Write(run, why), "the hexbound career writes");
+    const RunLoad loaded = saves.Read();
+    Check(static_cast<bool>(loaded) && loaded.FileVersion == RunSave::kVersion,
+          "the hexbound save reads");
+    Hero again = StartHero(data);
+    Check(again.ImportCareer(loaded.Run.Career, why), "the hexbound career imports");
+    Check(again.ClassId() == "hexbound" && again.Level() == 5 &&
+              again.Attributes().Intellect == after.Intellect &&
+              again.Attributes().Will == after.Will && again.Attributes().Stamina == after.Stamina &&
+              SystemCount(again.System(), SystemEventKind::Mark, "hexed", "") == 8 &&
+              again.TitleSlots() == 3,
+          "class, stats, hexed marks, and rare slots survive save and load");
+    bool loadedMalison = false;
+    for (const std::string& id : again.SkillIds()) {
+        if (id == "malison")
+            loadedMalison = true;
+    }
+    Check(loadedMalison, "malison is still granted after the load");
+
+    Hero pending = StartHero(data);
+    Check(pending.AdoptStarter("mage", why), "a mage waiting on the choice starts");
+    pending.GrantXp(60);
+    NoteHexed(pending, 8);
+    CareerRecord waiting;
+    pending.ExportCareer(waiting);
+    TempDir openDir("ascension-system-hexbound-open");
+    RunSave openSaves(openDir.Path);
+    RunState openRun;
+    openRun.Career = waiting;
+    Check(openSaves.Write(openRun, why), "an unchosen hexbound offer writes");
+    const RunLoad openLoaded = openSaves.Read();
+    Hero resumed = StartHero(data);
+    Check(static_cast<bool>(openLoaded) && resumed.ImportCareer(openLoaded.Run.Career, why),
+          "the unchosen offer imports");
+    const std::vector<std::string> resumedPaths = resumed.ChoiceIds();
+    Check(resumed.ClassId() == "mage" && resumed.Level() == 5 && resumedPaths.size() == 3 &&
+              resumedPaths[2] == "hexbound",
+          "a loaded mage still sees hexbound beside the guaranteed paths");
+
+    Hero reset = StartHero(data);
+    Check(reset.AdoptStarter("mage", why), "a mage ready to reset starts");
+    reset.GrantXp(60);
+    reset.NoteUse("hex");
+    reset.NoteUse("hex");
+    reset.NoteUse("hex");
+    NoteHexed(reset, 8);
+    Check(reset.UsesOf("hex") == 3 && reset.ChoiceIds().size() == 3, "the meld is open before a reset");
+    Check(reset.ResetBuild(why) && reset.UsesOf("hex") == 0 && reset.ChoosingStarter() &&
+              reset.Level() == 5 &&
+              SystemCount(reset.System(), SystemEventKind::Mark, "hexed", "") == 8,
+          "reset clears ranks, keeps the level, and leaves the hexed ledger");
+    Check(reset.ChooseStarter("mage", why) && SpendPool(reset, "intellect", why),
+          "the reset mage spends the pooled class points");
+    const std::vector<std::string> resetPaths = reset.ChoiceIds();
+    Check(resetPaths.size() == 3 && resetPaths[0] == "elementalist" && resetPaths[1] == "warlock" &&
+              resetPaths[2] == "hexbound",
+          "after a reset the stored hexed marks still open hexbound");
+    Check(reset.Choose("hexbound", why) && reset.ClassId() == "hexbound",
+          "hexbound can be taken after the reset");
+    Check(!reset.ResetBuild(why), "a reset is refused once hexbound is taken");
+
+    Hero fighter = StartHero(data);
+    fighter.GrantXp(60);
+    NoteHexed(fighter, 8);
+    const std::vector<std::string> fighterPaths = fighter.ChoiceIds();
+    Check(fighterPaths.size() == 2 && fighterPaths[0] == "berserker" &&
+              fighterPaths[1] == "guardian",
+          "eight hexed marks do not open a fighter meld");
+    Hero rogue = StartHero(data);
+    Check(rogue.AdoptStarter("rogue", why), "a rogue starts");
+    rogue.GrantXp(60);
+    NoteHexed(rogue, 8);
+    Check(rogue.ChoiceIds().size() == 2, "eight hexed marks leave the rogue on the guaranteed pair");
+    Hero cleric = StartHero(data);
+    Check(cleric.AdoptStarter("cleric", why), "a cleric starts");
+    cleric.GrantXp(60);
+    NoteHexed(cleric, 8);
+    Check(cleric.ChoiceIds().size() == 2, "eight hexed marks leave the cleric on the guaranteed pair");
+
+    Hero landed = StartHero(data);
+    Check(landed.AdoptStarter("mage", why), "a mage can curse in a fight");
+    landed.GrantXp(60);
+    i32 curses = 0;
+    for (i32 fightNo = 0; fightNo < 8 && curses < 8; ++fightNo) {
+        Battle curseFight(data, std::make_unique<AgilityRoundModel>());
+        Check(curseFight.Start("mage", 5, "wolf", why), "a mage can hex a wolf");
+        for (i32 step = 0; step < 20 && curseFight.Result() == BattleResult::Ongoing && curses < 8;
+             ++step) {
+            if (curseFight.Actor() != CombatantSide::Player) {
+                curseFight.EnemyAct();
+                continue;
+            }
+            const ActionResult cast = curseFight.UseSkill("hex");
+            if (!cast.Accepted) {
+                curseFight.Wait();
+                continue;
+            }
+            landed.NoteUse("hex");
+            for (const HabitNote& note : curseFight.Habits()) {
+                if (note.Kind != std::string(kHabitStatus) || note.Id != "hexed")
+                    continue;
+                landed.NoteHabit(note);
+                ++curses;
+            }
+            curseFight.ClearHabits();
+        }
+    }
+    Check(curses >= 8 && HasId(landed.ChoiceIds(), "hexbound"),
+          "eight landed hexes from the fight open hexbound");
 }
 
 void TestTitleSheet()
@@ -1384,6 +1656,7 @@ int main()
     TestCrushSkill();
     TestDeedRecovery();
     TestReaver();
+    TestHexbound();
     TestTagDamage();
     TestSaveLedger();
     TestTitleSheet();
