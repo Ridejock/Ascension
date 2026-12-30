@@ -2,6 +2,7 @@
 // track beside the heal and crush melds, and a ledger that recovers a new deed on load.
 // No window or GPU.
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -386,7 +387,7 @@ void TestCrushSkill()
     blow.Kind = std::string(kHabitDealt);
     blow.Id = "heavy_blow";
     blow.Amount = 18;
-    blow.Tags = {"crush"};
+    blow.Tags = {"crush", "heavy"};
     for (i32 n = 0; n < 3; ++n)
         hero.NoteHabit(blow);
     Check(hero.SystemSkillOffers().empty(), "three landed heavy blows are short of the skill offer");
@@ -446,7 +447,7 @@ void TestDeedRecovery()
     host.ExportCareer(career);
     career.System = {};
     SystemCounter crush;
-    crush.Key = "mark:heavy_blow";
+    crush.Key = "mark.tag:heavy_crush";
     crush.Count = 4;
     career.System.Counters.push_back(crush);
     SystemCounter beasts;
@@ -491,7 +492,7 @@ void TestReaver()
               fighter->SystemSkills[1].Id == "wide_swing" &&
               fighter->SystemSkills[1].Skill == "cleave" &&
               fighter->SystemSkills[1].Deed.On == DeedOn::Mark &&
-              fighter->SystemSkills[1].Deed.Id == "heavy_blow" &&
+              fighter->SystemSkills[1].Deed.Tag == "heavy_crush" &&
               fighter->SystemSkills[1].Deed.AtLeast == 4,
           "wide swing is a crush skill deed beside the heal deed");
     Check(reaver->Offer == EvolutionOffer::Meld && reaver->Meld.Op == DeedOp::All &&
@@ -541,7 +542,7 @@ void TestReaver()
     blow.Kind = std::string(kHabitDealt);
     blow.Id = "heavy_blow";
     blow.Amount = 18;
-    blow.Tags = {"crush"};
+    blow.Tags = {"crush", "heavy"};
     HabitNote finish;
     finish.Kind = std::string(kHabitFinisher);
     finish.Id = "heavy_blow";
@@ -683,7 +684,7 @@ void TestReaver()
     ends.Count = 2;
     career.System.Counters.push_back(ends);
     SystemCounter blows;
-    blows.Key = "mark:heavy_blow";
+    blows.Key = "mark.tag:heavy_crush";
     blows.Count = 4;
     career.System.Counters.push_back(blows);
     career.System.FreeFloor = old.Level();
@@ -1261,8 +1262,9 @@ void TestHabitCounts()
     HabitNote heavy;
     heavy.Kind = std::string(kHabitDealt);
     heavy.Amount = data.GetSystem().HeavyAt;
+    heavy.Tags = {"heavy"};
     NoteHabit(state, data, "fighter", 1, heavy);
-    Check(SystemCount(state, SystemEventKind::Mark, "", "heavy") == 1, "a blow at the line is heavy");
+    Check(SystemCount(state, SystemEventKind::Mark, "", "heavy") == 1, "a blow tagged heavy is heavy");
 
     HabitNote gold;
     gold.Kind = std::string(kHabitGold);
@@ -1431,7 +1433,7 @@ void TestPlaystyleTitles()
     blow.Kind = std::string(kHabitDealt);
     blow.Id = "heavy_blow";
     blow.Amount = 18;
-    blow.Tags = {"crush"};
+    blow.Tags = {"crush", "heavy"};
     for (i32 n = 0; n < 5; ++n)
         crushed.NoteHabit(blow);
     Check(!HasId(crushed.TitleOffers(), "crusher"), "five landed heavy blows are short of Crusher");
@@ -1634,8 +1636,10 @@ void TestLogSave()
     file.SetString("class", "fighter");
     file.SetInt("xp", 0);
     file.SetInt("counter.count", 1);
-    file.SetString("counter.0.key", "mark:heavy_blow");
+    file.SetString("counter.0.key", "skill.tag:crush");
     file.SetInt("counter.0.count", 6);
+    file.SetInt("title.count", 1);
+    file.SetString("title.0", "crusher");
     Emerald::SaveSystem version(older.Path, 7);
     Check(version.Save("run", file, "v7"), "a version 7 ledger writes");
     RunSave oldSaves(older.Path);
@@ -1648,8 +1652,10 @@ void TestLogSave()
         return;
     std::string why;
     Check(hero.ImportCareer(old.Run.Career, why), "the version 7 ledger imports");
-    Check(HasId(hero.TitleOffers(), "crusher"), "six stored landed heavy blows earn Crusher on load");
-    Check(NoticeNames(hero.TakeNotices(), "Crusher"), "the migrated ledger still announces the title");
+    Check(SystemCount(hero.System(), SystemEventKind::SkillUse, "", "crush") == 6,
+          "the version 7 fixture keeps the crush skill count a real old save stored");
+    Check(hero.OwnsTitle("crusher") && !HasId(hero.TitleOffers(), "crusher"),
+          "a Crusher title already owned stays owned, and the old crush count does not offer it again");
     Check(!hero.System().NoticesSettled, "the settled flag is spent on the first evaluation");
 
     TempDir dir("ascension-system-log");
@@ -1661,8 +1667,10 @@ void TestLogSave()
     Check(saves.Write(run, why), "the log writes");
     const RunLoad again = saves.Read();
     Check(static_cast<bool>(again) && again.FileVersion == 9 &&
-              NoticeNames(again.Run.Career.System.Log, "Crusher"),
-          "version 9 keeps the System log");
+              std::find(again.Run.Career.System.Titles.begin(),
+                        again.Run.Career.System.Titles.end(), "crusher") !=
+                  again.Run.Career.System.Titles.end(),
+          "version 9 keeps a Crusher title the old save already owned");
 }
 
 void TestMissingHurt()
@@ -1861,7 +1869,7 @@ void TestPathStyles()
     Hero crush = StartHero(data);
     crush.GrantXp(60);
     for (i32 n = 0; n < 4; ++n)
-        NoteHabitKind(crush, kHabitDealt, "heavy_blow", 18, {"crush"});
+        NoteHabitKind(crush, kHabitDealt, "heavy_blow", 18, {"crush", "heavy"});
     Check(!HasId(crush.ChoiceIds(), "reaver"), "heavy crush hits without finishers stay closed");
     NoteHabitKind(crush, kHabitFinisher, "heavy_blow", 1, {"crush"});
     NoteHabitKind(crush, kHabitFinisher, "heavy_blow", 1, {"crush"});
@@ -1974,7 +1982,7 @@ void TestObservedLines()
     Check(guardian != nullptr &&
               ObservedLine(fighter.System(), *guardian, "fighter", 5) == guardian->ObservedFallback,
           "guardian shows the quiet line before the deed");
-    NoteHabitKind(fighter, kHabitBlocked, "brace", 24, {"defense"});
+    NoteHabitKind(fighter, kHabitBlocked, "brace", 48, {"defense"});
     Check(ObservedLine(fighter.System(), *guardian, "fighter", 5) == guardian->Observed,
           "guardian shows the deed line after damage prevented");
 
@@ -1991,9 +1999,20 @@ void TestObservedLines()
         NoteHabitKind(mage, kHabitDealt, "ember", 8);
     Check(ObservedLine(mage.System(), *elementalist, "mage", 5) == elementalist->Observed,
           "elementalist shows the deed line after ember hits");
+    Hero pact = StartHero(data);
+    Check(pact.AdoptStarter("mage", why), "an observed warlock mage starts");
+    pact.GrantXp(60);
     Check(warlock != nullptr &&
-              ObservedLine(mage.System(), *warlock, "mage", 5) == warlock->ObservedFallback,
-          "warlock shows the quiet line while wither and pact are not yet granted");
+              ObservedLine(pact.System(), *warlock, "mage", 5) == warlock->ObservedFallback,
+          "warlock shows the quiet line before both hex and ember have landed");
+    for (i32 n = 0; n < 3; ++n)
+        NoteHabitKind(pact, kHabitDealt, "hex", 6);
+    Check(ObservedLine(pact.System(), *warlock, "mage", 5) == warlock->ObservedFallback,
+          "hex alone does not show the warlock deed line");
+    for (i32 n = 0; n < 3; ++n)
+        NoteHabitKind(pact, kHabitDealt, "ember", 8);
+    Check(ObservedLine(pact.System(), *warlock, "mage", 5) == warlock->Observed,
+          "warlock shows the deed line after landed hex and ember hits");
 
     Hero rogue = StartHero(data);
     Check(rogue.AdoptStarter("rogue", why), "an observed rogue starts");
@@ -2221,10 +2240,14 @@ void TestHeavyCrushSplit()
         Check(blow.Accepted, "a light strike can finish a wounded wolf");
         bool heavyCrush = false;
         for (const HabitNote& note : fight.Habits()) {
-            if (note.Kind == std::string(kHabitDealt) && note.Amount >= data.GetSystem().HeavyAt)
-                heavyCrush = true;
+            if (note.Kind != std::string(kHabitDealt))
+                continue;
+            for (const std::string& tag : note.Tags) {
+                if (tag == "heavy")
+                    heavyCrush = true;
+            }
         }
-        Check(!heavyCrush || blow.Damage >= data.GetSystem().HeavyAt,
+        Check(!heavyCrush || blow.Damage * 100 >= 40 * data.GetSystem().HeavyPercent,
               "the finishing strike is judged by the damage it dealt");
     }
 }
@@ -2387,34 +2410,32 @@ void TestSeededPaths()
     oath.GrantXp(60);
     const std::vector<std::string> oathOpen = oath.TakeNotices();
     Check(!oathOpen.empty(), "the oathbound notices are drained");
-    for (i32 fightNo = 0; fightNo < 8 && !HasId(oath.ChoiceIds(), "oathbound"); ++fightNo) {
+    for (i32 fightNo = 0; fightNo < 6; ++fightNo) {
         Battle fight(data, std::make_unique<AgilityRoundModel>());
-        Check(fight.Start("fighter", 5, "wolf", why), "an oathbound fight starts");
-        for (i32 step = 0; step < 24 && fight.Result() == BattleResult::Ongoing; ++step) {
+        Check(fight.Start("fighter", 5, "bandit", why), "an oathbound fight starts");
+        for (i32 step = 0; step < 64 && fight.Result() == BattleResult::Ongoing; ++step) {
             if (fight.Actor() != CombatantSide::Player) {
                 fight.EnemyAct();
                 FlushFight(oath, fight);
                 continue;
             }
-            if (fight.Player().Hp < fight.Player().MaxHp)
-                fight.UseSkill("second_wind");
-            else
-                fight.UseSkill("brace");
-            FlushFight(oath, fight);
-            if (fight.Actor() == CombatantSide::Enemy && fight.Result() == BattleResult::Ongoing) {
-                fight.EnemyAct();
-                FlushFight(oath, fight);
-            }
-            if (fight.Actor() == CombatantSide::Player && fight.Result() == BattleResult::Ongoing) {
+            ActionResult used;
+            if (fight.Player().Hp * 4 < fight.Player().MaxHp * 3)
+                used = fight.UseSkill("second_wind");
+            else if (fight.Player().GuardPercent <= 0)
+                used = fight.UseSkill("brace");
+            if (!used.Accepted)
                 fight.UseSkill("strike");
-                FlushFight(oath, fight);
-            }
+            FlushFight(oath, fight);
         }
         Check(fight.Result() == BattleResult::Victory, "the oathbound script wins the fight");
         oath.NoteVictory(fight.PlayerHurt(), fight.Player().Hp, fight.Player().MaxHp, fight.Gold());
     }
     Check(SystemSum(oath.System(), SystemEventKind::Mark, "", "healed") >= 40,
           "the oathbound script restored the healed total");
+    Check(SystemCount(oath.System(), SystemEventKind::Mark, "", "defensive_win") >= 2 &&
+              SystemCount(oath.System(), SystemEventKind::Mark, "", "clutch") == 0,
+          "the oathbound script earns defensive wins and no clutch win");
     Check(HasId(oath.ChoiceIds(), "oathbound"), "the oathbound script opens the meld");
     const ClassDef* oathPath = data.FindClass("oathbound");
     Check(oathPath != nullptr &&
@@ -2467,6 +2488,91 @@ void TestSeededPaths()
           "the hexbound script shows the approved observation");
 }
 
+bool ObserveSkillsHeld(const Database& data, const ClassDef& path, const DeedDef& deed)
+{
+    for (const DeedDef& part : deed.Parts) {
+        if (!ObserveSkillsHeld(data, path, part))
+            return false;
+    }
+    if (deed.Op != DeedOp::Count || deed.Id.empty() || deed.On != DeedOn::Mark)
+        return true;
+    if (data.FindSkill(deed.Id) == nullptr)
+        return true;
+    const ClassDef* base = data.FindClass(path.EvolvesFrom);
+    if (base == nullptr)
+        return false;
+    for (const SkillGrant& grant : base->Skills) {
+        if (grant.Id == deed.Id)
+            return true;
+    }
+    return false;
+}
+
+void TestObserveReachable()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    for (const ClassDef& path : data.GetClasses()) {
+        if (!path.IsEvolution() || path.Offer != EvolutionOffer::Guaranteed || !path.HasObserve)
+            continue;
+        Check(ObserveSkillsHeld(data, path, path.Observe),
+              "a guaranteed observe deed names only skills the base class already has");
+    }
+}
+
+void TestStyleClassification()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    std::string why;
+
+    Hero plain = StartHero(data);
+    if (!plain.IsReady())
+        return;
+    plain.GrantXp(60);
+    for (i32 fightNo = 0; fightNo < 4; ++fightNo) {
+        Battle fight(data, std::make_unique<AgilityRoundModel>());
+        Check(fight.Start("fighter", 5, "wolf", why), "a plain strike fight starts");
+        Check(PlayUntil(plain, fight, "strike", 24), "the plain strike fight is won");
+    }
+    const ClassDef* berserker = data.FindClass("berserker");
+    Check(berserker != nullptr &&
+              ObservedLine(plain.System(), *berserker, "fighter", 5) == berserker->ObservedFallback,
+          "a plain Strike run does not show Berserker's deed line");
+    Check(SystemCount(plain.System(), SystemEventKind::Mark, "", "aggressive_win") == 0,
+          "plain Strikes do not count as aggressive wins");
+
+    Hero brace = StartHero(data);
+    brace.GrantXp(60);
+    for (i32 fightNo = 0; fightNo < 4; ++fightNo) {
+        Battle fight(data, std::make_unique<AgilityRoundModel>());
+        Check(fight.Start("fighter", 5, "wolf", why), "a one-brace fight starts");
+        bool braced = false;
+        for (i32 step = 0; step < 24 && fight.Result() == BattleResult::Ongoing; ++step) {
+            if (fight.Actor() != CombatantSide::Player) {
+                fight.EnemyAct();
+                FlushFight(brace, fight);
+                continue;
+            }
+            if (!braced) {
+                fight.UseSkill("brace");
+                braced = true;
+            } else {
+                fight.UseSkill("strike");
+            }
+            FlushFight(brace, fight);
+        }
+        if (fight.Result() == BattleResult::Victory)
+            brace.NoteVictory(fight.PlayerHurt(), fight.Player().Hp, fight.Player().MaxHp,
+                              fight.Gold());
+        Check(fight.Result() == BattleResult::Victory, "the one-brace fight is won");
+    }
+    Check(SystemCount(brace.System(), SystemEventKind::Mark, "", "defensive_win") == 0,
+          "one Brace per fight does not count as a defensive win");
+}
+
 } // namespace
 
 int main()
@@ -2499,6 +2605,8 @@ int main()
     TestAfflictedWins();
     TestGrandfatherSaves();
     TestSeededPaths();
+    TestStyleClassification();
+    TestObserveReachable();
     if (g_Failures == 0)
         std::printf("All system checks passed.\n");
     else

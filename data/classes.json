@@ -33,7 +33,7 @@
         {
           "id": "wide_swing",
           "skill": "cleave",
-          "deed": { "on": "mark", "id": "heavy_blow", "atLeast": 4 }
+          "deed": { "on": "mark", "tag": "heavy_crush", "atLeast": 4 }
         }
       ]
     },
@@ -81,7 +81,7 @@
       "observedFallback": "You have learned where to stand. Others may one day stand behind you.",
       "observe": {
         "any": [
-          { "on": "mark", "tag": "blocked", "sum": true, "atLeast": 24 },
+          { "on": "mark", "tag": "blocked", "sum": true, "atLeast": 48 },
           { "on": "mark", "tag": "defensive_win", "atLeast": 2 }
         ]
       },
@@ -224,9 +224,9 @@
       "observed": "You took power where it was offered and did not flinch at the price.",
       "observedFallback": "Something beyond the veil has noticed your hunger.",
       "observe": {
-        "any": [
-          { "on": "mark", "id": "wither", "atLeast": 3 },
-          { "on": "mark", "id": "pact", "atLeast": 3 }
+        "all": [
+          { "on": "mark", "id": "hex", "atLeast": 3 },
+          { "on": "mark", "id": "ember", "atLeast": 3 }
         ]
       },
       "rarity": "uncommon",

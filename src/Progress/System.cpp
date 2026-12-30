@@ -651,7 +651,7 @@ void NoteHabit(SystemState& state, const Database& data, std::string_view classI
         event.Sum = note.Amount;
         // Skill tags ride the heavy mark, so a crush deed can name a landed heavy
         // crush without counting a light crush hit.
-        if (note.Amount >= rules.HeavyAt) {
+        if (TagListed(note.Tags, rules.TagFor(kHabitHeavy))) {
             event.Tags = note.Tags;
             AddTag(event.Tags, rules.TagFor(kHabitHeavy));
             if (TagListed(note.Tags, "crush"))

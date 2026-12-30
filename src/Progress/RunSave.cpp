@@ -405,6 +405,10 @@ void WriteFight(const FightSnapshot& fight, Emerald::SaveData& data)
     }
     data.SetInt("fight.hurt", fight.PlayerHurt < 0 ? 0 : fight.PlayerHurt);
     data.SetInt("fight.prevented", fight.Prevented < 0 ? 0 : fight.Prevented);
+    data.SetInt("fight.attempted", fight.Attempted < 0 ? 0 : fight.Attempted);
+    data.SetInt("fight.dealt", fight.Dealt < 0 ? 0 : fight.Dealt);
+    data.SetInt("fight.heavyDealt", fight.HeavyDealt < 0 ? 0 : fight.HeavyDealt);
+    data.SetInt("fight.heavyHits", fight.HeavyHits < 0 ? 0 : fight.HeavyHits);
     data.SetBool("fight.heavy", fight.HeavyFight);
     data.SetBool("fight.cursedKill", fight.CursedKill);
     data.SetBool("fight.victoryNoted", fight.VictoryNoted);
@@ -474,6 +478,18 @@ bool ReadFight(const Emerald::SaveData& data, FightSnapshot& fight, std::string&
     fight.Prevented = data.GetInt("fight.prevented", 0);
     if (fight.Prevented < 0)
         fight.Prevented = 0;
+    fight.Attempted = data.GetInt("fight.attempted", 0);
+    if (fight.Attempted < 0)
+        fight.Attempted = 0;
+    fight.Dealt = data.GetInt("fight.dealt", 0);
+    if (fight.Dealt < 0)
+        fight.Dealt = 0;
+    fight.HeavyDealt = data.GetInt("fight.heavyDealt", 0);
+    if (fight.HeavyDealt < 0)
+        fight.HeavyDealt = 0;
+    fight.HeavyHits = data.GetInt("fight.heavyHits", 0);
+    if (fight.HeavyHits < 0)
+        fight.HeavyHits = 0;
     fight.HeavyFight = data.GetBool("fight.heavy", false);
     fight.CursedKill = data.GetBool("fight.cursedKill", false);
     fight.VictoryNoted = data.GetBool("fight.victoryNoted", false);

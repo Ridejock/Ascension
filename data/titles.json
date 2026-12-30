@@ -10,6 +10,11 @@
     "empty": "The System has written nothing.",
     "logKeep": 32,
     "heavyAt": 16,
+    "heavyPercent": 70,
+    "defendPercent": 20,
+    "defendMin": 8,
+    "aggressiveTurns": 6,
+    "aggressiveHits": 2,
     "clutchPercent": 25,
     "marks": {
       "blocked": "blocked",
@@ -91,12 +96,7 @@
       "id": "crusher",
       "name": "Crusher",
       "description": "The System counted the heavy hits. Strength +1.",
-      "deed": {
-        "any": [
-          { "on": "mark", "id": "heavy_blow", "atLeast": 6 },
-          { "on": "mark", "id": "cleave", "atLeast": 6 }
-        ]
-      },
+      "deed": { "on": "mark", "tag": "heavy", "atLeast": 6 },
       "bonus": { "stat": "strength", "amount": 1 }
     },
     {

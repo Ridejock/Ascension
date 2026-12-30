@@ -61,6 +61,7 @@
     {
       "id": "hexed",
       "name": "Hexed",
+      "tags": ["curse"],
       "description": "Takes {taken} percent more damage for {turns} turns.",
       "damageTakenPercent": 20,
       "turns": 3,

@@ -221,6 +221,10 @@ struct FightSnapshot {
     // Playstyle totals for this fight. A file that omits them loads zero and false,
     // so an older mid-fight save does not invent blocks or heavy blows.
     i32 Prevented = 0;
+    i32 Attempted = 0;
+    i32 Dealt = 0;
+    i32 HeavyDealt = 0;
+    i32 HeavyHits = 0;
     bool HeavyFight = false;
     bool CursedKill = false;
     bool VictoryNoted = false;
@@ -497,6 +501,10 @@ private:
     i32 m_PlayerHurt = 0;
     std::vector<HabitNote> m_Habits;
     i32 m_Prevented = 0;
+    i32 m_Attempted = 0;
+    i32 m_Dealt = 0;
+    i32 m_HeavyDealt = 0;
+    i32 m_HeavyHits = 0;
     bool m_HeavyFight = false;
     bool m_CursedKill = false;
     bool m_VictoryNoted = false;

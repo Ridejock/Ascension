@@ -1197,7 +1197,7 @@ void TestVillageSense()
     blow.Kind = std::string(kHabitDealt);
     blow.Id = "heavy_blow";
     blow.Amount = 18;
-    blow.Tags = {"crush"};
+    blow.Tags = {"crush", "heavy"};
     for (i32 n = 0; n < 6; ++n)
         hero.NoteHabit(blow);
     Check(hero.AcceptTitle("crusher", why), "Crusher can be owned");

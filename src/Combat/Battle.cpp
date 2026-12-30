@@ -205,8 +205,12 @@ bool CurseHeld(const CombatantState& who, std::span<const StatusDef> catalog)
 {
     for (const StatusInstance& have : who.Statuses) {
         for (const StatusDef& status : catalog) {
-            if (status.Id == have.Id && status.DamageTakenPercent > 0)
-                return true;
+            if (status.Id != have.Id)
+                continue;
+            for (const std::string& tag : status.Tags) {
+                if (tag == "curse")
+                    return true;
+            }
         }
     }
     return false;
@@ -765,6 +769,10 @@ bool Battle::StartFight(std::string_view classId, i32 level, std::string_view en
     m_PlayerHurt = 0;
     m_Habits.clear();
     m_Prevented = 0;
+    m_Attempted = 0;
+    m_Dealt = 0;
+    m_HeavyDealt = 0;
+    m_HeavyHits = 0;
     m_HeavyFight = false;
     m_CursedKill = false;
     m_VictoryNoted = false;
@@ -1085,11 +1093,18 @@ void Battle::NoteVictoryHabits()
     if (m_VictoryNoted || m_Result != BattleResult::Victory)
         return;
     m_VictoryNoted = true;
-    if (m_Prevented > 0)
+    const SystemRules& rules = m_Data != nullptr ? m_Data->GetSystem() : SystemRules{};
+    const bool defensive =
+        m_Attempted > 0 && m_Prevented >= rules.DefendMin &&
+        static_cast<i64>(m_Prevented) * 100 >= static_cast<i64>(m_Attempted) * rules.DefendPercent;
+    const bool heavyShare = m_Dealt > 0 && m_HeavyDealt * 2 > m_Dealt;
+    const bool quickHeavy =
+        m_TurnCount <= rules.AggressiveTurns && m_HeavyHits >= rules.AggressiveHits;
+    if (defensive)
         RememberHabit(kHabitDefensiveWin, {}, 1, {});
     if (m_CursedKill)
         RememberHabit(kHabitAfflictedWin, {}, 1, {});
-    if (m_HeavyFight)
+    if (heavyShare || quickHeavy)
         RememberHabit(kHabitAggressiveWin, {}, 1, {});
 }
 
@@ -1228,15 +1243,9 @@ void Battle::RunTrigger(CombatantState& who, EffectTrigger trigger)
             if (effect.Trigger != trigger)
                 continue;
             if (effect.Op == EffectOp::GrantFocus) {
-                const i32 before = who.Focus;
                 GrantFocus(who, effect.Amount.value_or(0));
-                if (&who == &m_Player && who.Focus > before)
-                    RememberHabit(kHabitDealt, skill->Id, 1, skill->Tags);
             } else if (effect.Op == EffectOp::GrantMana) {
-                const i32 before = who.Mana;
                 GrantMana(who, effect.Amount.value_or(0));
-                if (&who == &m_Player && who.Mana > before)
-                    RememberHabit(kHabitDealt, skill->Id, 1, skill->Tags);
             } else if (effect.Op == EffectOp::Heal) {
                 const i32 gained = RestoreHp(who, effect.Power.value_or(0));
                 if (gained > 0 && &who == &m_Player)
@@ -1364,6 +1373,8 @@ Battle::HitLanded Battle::LandHit(CombatantState& attacker, CombatantState& defe
             attacker.Hp = 0;
     }
     if (&defender == &m_Player) {
+        if (raw > 0)
+            m_Attempted += raw;
         if (blocked > 0) {
             RememberHabit(kHabitBlocked, m_GuardSkill, blocked, m_GuardTags);
             m_Prevented += blocked;
@@ -1705,6 +1716,10 @@ FightSnapshot Battle::ExportFight()
     shot.Player = SnapOf(m_Player);
     shot.PlayerHurt = m_PlayerHurt;
     shot.Prevented = m_Prevented;
+    shot.Attempted = m_Attempted;
+    shot.Dealt = m_Dealt;
+    shot.HeavyDealt = m_HeavyDealt;
+    shot.HeavyHits = m_HeavyHits;
     shot.HeavyFight = m_HeavyFight;
     shot.CursedKill = m_CursedKill;
     shot.VictoryNoted = m_VictoryNoted;
@@ -1762,6 +1777,10 @@ bool Battle::ImportFight(const FightSnapshot& shot, std::string& error)
     m_TurnCount = shot.TurnCount < 0 ? 0 : shot.TurnCount;
     m_PlayerHurt = shot.PlayerHurt < 0 ? 0 : shot.PlayerHurt;
     m_Prevented = shot.Prevented < 0 ? 0 : shot.Prevented;
+    m_Attempted = shot.Attempted < 0 ? 0 : shot.Attempted;
+    m_Dealt = shot.Dealt < 0 ? 0 : shot.Dealt;
+    m_HeavyDealt = shot.HeavyDealt < 0 ? 0 : shot.HeavyDealt;
+    m_HeavyHits = shot.HeavyHits < 0 ? 0 : shot.HeavyHits;
     m_HeavyFight = shot.HeavyFight;
     m_CursedKill = shot.CursedKill;
     m_VictoryNoted = shot.VictoryNoted;
@@ -2056,9 +2075,20 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                     raw = ScalePercent(raw, 100 + percent);
                 const HitLanded landed = LandHit(user, foe, raw);
                 if (hero && !aim.Player && landed.Taken > 0) {
-                    RememberHabit(kHabitDealt, skill.Id, landed.Taken, skill.Tags);
-                    if (landed.Taken >= (m_Data != nullptr ? m_Data->GetSystem().HeavyAt : 16))
+                    std::vector<std::string> tags = skill.Tags;
+                    const bool heavy = HasTag(skill.Tags, "crush") ||
+                                       (foe.MaxHp > 0 && m_Data != nullptr &&
+                                        landed.Taken * 100 >=
+                                            foe.MaxHp * m_Data->GetSystem().HeavyPercent);
+                    if (heavy)
+                        tags.push_back("heavy");
+                    RememberHabit(kHabitDealt, skill.Id, landed.Taken, tags);
+                    m_Dealt += landed.Taken;
+                    if (heavy) {
                         m_HeavyFight = true;
+                        m_HeavyDealt += landed.Taken;
+                        ++m_HeavyHits;
+                    }
                     if (!foe.Alive() && HasTag(skill.Tags, "crush"))
                         RememberHabit(kHabitFinisher, skill.Id, 1, {});
                 }

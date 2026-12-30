@@ -169,6 +169,8 @@ struct StatusDef {
     bool SkipAction = false;
     // Status ids this one blocks while it is up. An enraged boss can list "stunned".
     std::vector<std::string> Resists;
+    // Labels such as curse. A kill counts as cursed only while a curse tag is still up.
+    std::vector<std::string> Tags;
 };
 
 // The integers from combat.json. Damage, before a guard, is
@@ -411,6 +413,14 @@ struct SystemRules {
     std::string LogEmpty = "The System has written nothing.";
     i32 LogKeep = 32;
     i32 HeavyAt = 16;
+    // A hit is heavy when the skill is crush-tagged, or the damage is at least this
+    // percent of the target's max health. Battle writes the heavy tag. HeavyAt is
+    // kept so an older titles file still loads.
+    i32 HeavyPercent = 70;
+    i32 DefendPercent = 20;
+    i32 DefendMin = 8;
+    i32 AggressiveTurns = 6;
+    i32 AggressiveHits = 2;
     i32 ClutchPercent = 25;
     std::vector<SystemMark> Marks;
 

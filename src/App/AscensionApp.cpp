@@ -4357,16 +4357,8 @@ void AscensionApp::DrawFight(Emerald::Renderer2D& renderer, f32 width, f32 heigh
                 MenuLine row;
                 row.Text = std::to_string(static_cast<int>(i) + 1) + "  " +
                            (evolution != nullptr ? evolution->Name : choices[i]);
-                if (evolution != nullptr) {
-                    row.Detail = ObservedLine(m_Hero.System(), *evolution, m_Hero.ClassId(),
-                                              m_Hero.Level());
-                    const std::string about = m_Data.Describe(*evolution);
-                    if (!about.empty()) {
-                        if (!row.Detail.empty())
-                            row.Detail += " ";
-                        row.Detail += about;
-                    }
-                }
+                if (evolution != nullptr)
+                    row.Detail = m_Data.Describe(*evolution);
                 rows.push_back(std::move(row));
             }
             if (choices.size() < static_cast<usize>(kMaxHotkeys)) {

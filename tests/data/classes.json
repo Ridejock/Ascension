@@ -32,7 +32,7 @@
         {
           "id": "wide_swing",
           "skill": "cleave",
-          "deed": { "on": "mark", "id": "heavy_blow", "atLeast": 4 }
+          "deed": { "on": "mark", "tag": "heavy_crush", "atLeast": 4 }
         }
       ]
     },

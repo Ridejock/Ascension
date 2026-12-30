@@ -1765,7 +1765,8 @@ bool ReadSystem(const Json& object, SystemRules& rules, std::string& error)
     std::string unknown;
     if (!AllowKeys(object,
                    {"title", "skill", "meld", "observed", "evolution", "paths", "log", "empty",
-                    "logKeep", "heavyAt", "clutchPercent", "marks"},
+                    "logKeep", "heavyAt", "heavyPercent", "defendPercent", "defendMin",
+                    "aggressiveTurns", "aggressiveHits", "clutchPercent", "marks"},
                    unknown)) {
         error = "unknown field " + Quote(unknown);
         return false;
@@ -1790,6 +1791,11 @@ bool ReadSystem(const Json& object, SystemRules& rules, std::string& error)
         return false;
     if (!OptionalInt(object, "logKeep", 1, 64, rules.LogKeep, error) ||
         !OptionalInt(object, "heavyAt", 1, 9999, rules.HeavyAt, error) ||
+        !OptionalInt(object, "heavyPercent", 1, 100, rules.HeavyPercent, error) ||
+        !OptionalInt(object, "defendPercent", 1, 100, rules.DefendPercent, error) ||
+        !OptionalInt(object, "defendMin", 1, 9999, rules.DefendMin, error) ||
+        !OptionalInt(object, "aggressiveTurns", 1, 99, rules.AggressiveTurns, error) ||
+        !OptionalInt(object, "aggressiveHits", 1, 99, rules.AggressiveHits, error) ||
         !OptionalInt(object, "clutchPercent", 1, 100, rules.ClutchPercent, error))
         return false;
     if (!object.contains("marks"))
@@ -4108,7 +4114,7 @@ bool LoadStatuses(const Json& root, Parsed& parsed, std::string& error)
         std::string unknown;
         if (!AllowKeys(entry,
                        {"id", "name", "description", "damagePerTurn", "turns", "maxStacks",
-                        "damageTakenPercent", "damageDealtPercent", "skipAction", "resists"},
+                        "damageTakenPercent", "damageDealtPercent", "skipAction", "resists", "tags"},
                        unknown))
             return fail("unknown field " + Quote(unknown));
         if (!OptionalInt(entry, "damagePerTurn", 0, 999, status.DamagePerTurn, error) ||
@@ -4133,6 +4139,8 @@ bool LoadStatuses(const Json& root, Parsed& parsed, std::string& error)
                 status.Resists.push_back(resisted.get<std::string>());
             }
         }
+        if (!ReadTags(entry, status.Tags, error))
+            return fail(error);
         if (status.DamagePerTurn <= 0 && status.DamageTakenPercent <= 0 &&
             status.DamageDealtPercent <= 0 && !status.SkipAction && status.Resists.empty())
             return fail("needs damage, a percent, skipAction, or resists");
