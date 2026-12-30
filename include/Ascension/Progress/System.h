@@ -57,6 +57,9 @@ struct SystemState {
     std::vector<std::string> Pending;
     std::vector<std::string> NotedMelds;
     bool NoticesSettled = false;
+    // Evolution ids a pre-0.1.9 ledger already earned under the old meld rule.
+    // The offer stays open. The new counters are not filled in from that history.
+    std::vector<std::string> Grandfathered;
 };
 
 // One catalog title as this run wears it. Slot is the equipped index, or -1 when it is

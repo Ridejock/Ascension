@@ -41,11 +41,6 @@ bool HasTag(const std::vector<std::string>& tags, std::string_view tag)
     return false;
 }
 
-bool Affliction(const StatusDef& status)
-{
-    return status.DamageTakenPercent > 0 || status.DamagePerTurn > 0 || status.SkipAction;
-}
-
 i32 Scaled(i32 stat, i32 numerator, i32 denominator)
 {
     if (denominator == 0 || stat == 0 || numerator == 0)
@@ -204,6 +199,17 @@ CombatantSnapshot SnapOf(const CombatantState& who)
     shot.SkillUseIds = who.SkillUseIds;
     shot.SkillUseCounts = who.SkillUseCounts;
     return shot;
+}
+
+bool CurseHeld(const CombatantState& who, std::span<const StatusDef> catalog)
+{
+    for (const StatusInstance& have : who.Statuses) {
+        for (const StatusDef& status : catalog) {
+            if (status.Id == have.Id && status.DamageTakenPercent > 0)
+                return true;
+        }
+    }
+    return false;
 }
 
 i32 ClampPoolTo(i32 value, i32 least, i32 most)
@@ -760,8 +766,9 @@ bool Battle::StartFight(std::string_view classId, i32 level, std::string_view en
     m_Habits.clear();
     m_Prevented = 0;
     m_HeavyFight = false;
-    m_AfflictedFight = false;
+    m_CursedKill = false;
     m_VictoryNoted = false;
+    m_FallenNoted.clear();
     m_GuardSkill.clear();
     m_GuardTags.clear();
     m_FleeAllowed = false;
@@ -1054,14 +1061,33 @@ ActionResult Battle::Reject(std::string text) const
     return result;
 }
 
+void Battle::NoteFallen()
+{
+    if (m_Data == nullptr)
+        return;
+    if (m_FallenNoted.size() < m_Enemies.size())
+        m_FallenNoted.resize(m_Enemies.size(), false);
+    const std::span<const StatusDef> catalog = m_Data->GetStatuses();
+    for (usize index = 0; index < m_Enemies.size(); ++index) {
+        if (m_FallenNoted[index] || m_Enemies[index].Alive())
+            continue;
+        m_FallenNoted[index] = true;
+        if (CurseHeld(m_Enemies[index], catalog))
+            m_CursedKill = true;
+        if (HoldsStatus(m_Enemies[index], "marked"))
+            RememberHabit(kHabitMarkedKill, m_Enemies[index].Id, 1, {});
+    }
+}
+
 void Battle::NoteVictoryHabits()
 {
+    NoteFallen();
     if (m_VictoryNoted || m_Result != BattleResult::Victory)
         return;
     m_VictoryNoted = true;
     if (m_Prevented > 0)
         RememberHabit(kHabitDefensiveWin, {}, 1, {});
-    if (m_AfflictedFight)
+    if (m_CursedKill)
         RememberHabit(kHabitAfflictedWin, {}, 1, {});
     if (m_HeavyFight)
         RememberHabit(kHabitAggressiveWin, {}, 1, {});
@@ -1074,6 +1100,7 @@ void Battle::FinishIfDead()
         return;
     }
     Retarget();
+    NoteFallen();
     for (const CombatantState& foe : m_Enemies) {
         if (foe.Alive())
             return;
@@ -1677,9 +1704,17 @@ FightSnapshot Battle::ExportFight()
     m_Turns->Capture(shot.Order, shot.OrderIndex);
     shot.Player = SnapOf(m_Player);
     shot.PlayerHurt = m_PlayerHurt;
+    shot.Prevented = m_Prevented;
+    shot.HeavyFight = m_HeavyFight;
+    shot.CursedKill = m_CursedKill;
+    shot.VictoryNoted = m_VictoryNoted;
+    shot.Habits = m_Habits;
     shot.Foes.reserve(m_Enemies.size());
-    for (const CombatantState& foe : m_Enemies)
-        shot.Foes.push_back(SnapOf(foe));
+    for (usize index = 0; index < m_Enemies.size(); ++index) {
+        CombatantSnapshot foe = SnapOf(m_Enemies[index]);
+        foe.FallenNoted = index < m_FallenNoted.size() && m_FallenNoted[index];
+        shot.Foes.push_back(std::move(foe));
+    }
     return shot;
 }
 
@@ -1726,6 +1761,14 @@ bool Battle::ImportFight(const FightSnapshot& shot, std::string& error)
     m_UpkeepDone = shot.UpkeepDone;
     m_TurnCount = shot.TurnCount < 0 ? 0 : shot.TurnCount;
     m_PlayerHurt = shot.PlayerHurt < 0 ? 0 : shot.PlayerHurt;
+    m_Prevented = shot.Prevented < 0 ? 0 : shot.Prevented;
+    m_HeavyFight = shot.HeavyFight;
+    m_CursedKill = shot.CursedKill;
+    m_VictoryNoted = shot.VictoryNoted;
+    m_Habits = shot.Habits;
+    m_FallenNoted.assign(m_Enemies.size(), false);
+    for (usize index = 0; index < m_Enemies.size() && index < shot.Foes.size(); ++index)
+        m_FallenNoted[index] = shot.Foes[index].FallenNoted;
     m_Opening.clear();
     m_Turns->Place(shot.Order, shot.OrderIndex);
     FinishIfDead();
@@ -2017,9 +2060,7 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                     if (landed.Taken >= (m_Data != nullptr ? m_Data->GetSystem().HeavyAt : 16))
                         m_HeavyFight = true;
                     if (!foe.Alive() && HasTag(skill.Tags, "crush"))
-                        RememberHabit(kHabitFinisher, skill.Id, 1, skill.Tags);
-                    if (!foe.Alive() && HoldsStatus(foe, "marked") && skill.Id != "mark")
-                        RememberHabit(kHabitDealt, "mark", 1, {});
+                        RememberHabit(kHabitFinisher, skill.Id, 1, {});
                 }
                 taken += landed.Taken;
                 reflected += landed.Reflected;
@@ -2118,8 +2159,6 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                             continue;
                         if (hero) {
                             RememberHabit(kHabitStatus, inflicted->Id, 1, {});
-                            if (!aim.Player && Affliction(*inflicted))
-                                m_AfflictedFight = true;
                         }
                         NoteStatus(extra, skill.Name, inflicted->Name);
                     }
@@ -2164,10 +2203,8 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                                 extra += " shrugs off the stun.";
                                 continue;
                             }
-                            if (hero) {
+                            if (hero)
                                 RememberHabit(kHabitStatus, stun->Id, 1, {});
-                                m_AfflictedFight = true;
-                            }
                             extra += " ";
                             extra += foe.Name;
                             extra += " is stunned.";
@@ -2189,11 +2226,8 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                 for (const AimRef& aim : aims) {
                     if (!Afflict(Aimed(aim), *inflicted))
                         continue;
-                    if (hero) {
+                    if (hero)
                         RememberHabit(kHabitStatus, inflicted->Id, 1, {});
-                        if (!aim.Player && Affliction(*inflicted))
-                            m_AfflictedFight = true;
-                    }
                     NoteStatus(extra, skill.Name, inflicted->Name);
                 }
             }

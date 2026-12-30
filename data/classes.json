@@ -146,7 +146,7 @@
       "rarity": "rare",
       "meld": {
         "all": [
-          { "on": "mark", "tag": "crush", "atLeast": 4 },
+          { "on": "mark", "tag": "heavy_crush", "atLeast": 4 },
           { "on": "mark", "tag": "finisher", "atLeast": 2 }
         ]
       },
@@ -338,7 +338,12 @@
       "offer": "guaranteed",
       "observed": "You chose your quarry, marked it, and it did not escape you.",
       "observedFallback": "Your eyes reach farther than your blade.",
-      "observe": { "on": "mark", "id": "mark", "atLeast": 3 },
+      "observe": {
+        "all": [
+          { "on": "mark", "tag": "marked_kill", "atLeast": 2 },
+          { "on": "mark", "id": "marked", "atLeast": 2 }
+        ]
+      },
       "rarity": "uncommon",
       "bonus": {
         "agility": 2,

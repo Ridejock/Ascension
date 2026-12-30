@@ -1749,7 +1749,8 @@ SystemRules DefaultSystemRules()
     const char* kinds[] = {"blocked",        "healed",         "heavy",          "status",
                            "fled",           "untouched",      "clutch",         "gold",
                            "step",           "region",         "finisher",       "defensive_win",
-                           "afflicted_win",  "aggressive_win"};
+                           "afflicted_win",  "aggressive_win", "heavy_crush",
+                           "marked_kill"};
     for (const char* kind : kinds)
         PushMark(rules, kind, kind);
     return rules;
@@ -4652,7 +4653,8 @@ bool DeedKnown(const Parsed& parsed, const DeedDef& deed, const std::string& whe
                   deed.Id != kHabitGold && deed.Id != kHabitStep && deed.Id != kHabitRegion &&
                   deed.Id != kHabitHeavy && deed.Id != kHabitFinisher &&
                   deed.Id != kHabitDefensiveWin && deed.Id != kHabitAfflictedWin &&
-                  deed.Id != kHabitAggressiveWin;
+                  deed.Id != kHabitAggressiveWin && deed.Id != kHabitHeavyCrush &&
+                  deed.Id != kHabitMarkedKill;
     }
     if (!missing)
         return true;

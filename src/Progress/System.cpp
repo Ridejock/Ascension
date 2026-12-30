@@ -467,6 +467,10 @@ bool EvolutionOffered(const SystemState& state, const ClassDef& evolution, i32 l
         return false;
     if (evolution.Offer == EvolutionOffer::Guaranteed)
         return true;
+    for (const std::string& id : state.Grandfathered) {
+        if (id == evolution.Id)
+            return true;
+    }
     return DeedHolds(state, evolution.EvolvesFrom, level, evolution.Meld);
 }
 
@@ -650,7 +654,18 @@ void NoteHabit(SystemState& state, const Database& data, std::string_view classI
         if (note.Amount >= rules.HeavyAt) {
             event.Tags = note.Tags;
             AddTag(event.Tags, rules.TagFor(kHabitHeavy));
+            if (TagListed(note.Tags, "crush"))
+                AddTag(event.Tags, rules.TagFor(kHabitHeavyCrush));
         }
+        DispatchSystem(state, data, classId, level, event);
+        return;
+    }
+    if (note.Kind == kHabitFinisher) {
+        // A finisher is its own counter. It does not carry the crush tag, so a
+        // light crushing kill cannot raise the heavy-crush total.
+        event.Id = note.Id;
+        event.Sum = note.Amount;
+        event.Tags.push_back(rules.TagFor(kHabitFinisher));
         DispatchSystem(state, data, classId, level, event);
         return;
     }

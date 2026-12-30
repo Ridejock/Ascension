@@ -25,7 +25,9 @@
       "finisher": "finisher",
       "defensive_win": "defensive_win",
       "afflicted_win": "afflicted_win",
-      "aggressive_win": "aggressive_win"
+      "aggressive_win": "aggressive_win",
+      "heavy_crush": "heavy_crush",
+      "marked_kill": "marked_kill"
     }
   },
   "sheet": {

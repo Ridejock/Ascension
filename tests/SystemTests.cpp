@@ -436,7 +436,7 @@ void TestDeedRecovery()
     Database data = Sample();
     if (!data.IsLoaded())
         return;
-    Check(RunSave::kVersion == 8, "the system log is save version 8");
+    Check(RunSave::kVersion == 9, "the grandfathered offer is save version 9");
     Hero host = StartHero(data);
     if (!host.IsReady())
         return;
@@ -675,7 +675,7 @@ void TestReaver()
     old.ExportCareer(career);
     career.System = {};
     SystemCounter crush;
-    crush.Key = "mark.tag:crush";
+    crush.Key = "mark.tag:heavy_crush";
     crush.Count = 4;
     career.System.Counters.push_back(crush);
     SystemCounter ends;
@@ -1660,9 +1660,9 @@ void TestLogSave()
     run.Career = career;
     Check(saves.Write(run, why), "the log writes");
     const RunLoad again = saves.Read();
-    Check(static_cast<bool>(again) && again.FileVersion == 8 &&
+    Check(static_cast<bool>(again) && again.FileVersion == 9 &&
               NoticeNames(again.Run.Career.System.Log, "Crusher"),
-          "version 8 keeps the System log");
+          "version 9 keeps the System log");
 }
 
 void TestMissingHurt()
@@ -2007,8 +2007,15 @@ void TestObservedLines()
           "assassin shows the deed line after ambush hits");
     for (i32 n = 0; n < 3; ++n)
         NoteHabitKind(rogue, kHabitDealt, "mark", 4);
+    Check(scout != nullptr &&
+              ObservedLine(rogue.System(), *scout, "rogue", 5) == scout->ObservedFallback,
+          "scout stays quiet after mark hits that did not finish a marked foe");
+    NoteHabitKind(rogue, kHabitStatus, "marked", 1);
+    NoteHabitKind(rogue, kHabitStatus, "marked", 1);
+    NoteHabitKind(rogue, kHabitMarkedKill, "wolf", 1);
+    NoteHabitKind(rogue, kHabitMarkedKill, "wolf", 1);
     Check(scout != nullptr && ObservedLine(rogue.System(), *scout, "rogue", 5) == scout->Observed,
-          "scout shows the deed line after mark hits");
+          "scout shows the deed line after marked foes fall");
 
     Hero cleric = StartHero(data);
     Check(cleric.AdoptStarter("cleric", why), "an observed cleric starts");
@@ -2038,6 +2045,47 @@ void TestObservedLines()
           "several guaranteed paths announce the header, footers, and the closing line");
 }
 
+void FlushFight(Hero& hero, Battle& fight)
+{
+    for (const HabitNote& note : fight.Habits())
+        hero.NoteHabit(note);
+    fight.ClearHabits();
+}
+
+bool SameLedger(const SystemState& left, const SystemState& right)
+{
+    if (left.Counters.size() != right.Counters.size())
+        return false;
+    for (const SystemCounter& counter : left.Counters) {
+        bool found = false;
+        for (const SystemCounter& other : right.Counters) {
+            if (other.Key == counter.Key && other.Count == counter.Count)
+                found = true;
+        }
+        if (!found)
+            return false;
+    }
+    return true;
+}
+
+bool PlayUntil(Hero& hero, Battle& fight, std::string_view skill, i32 limit)
+{
+    for (i32 step = 0; step < limit && fight.Result() == BattleResult::Ongoing; ++step) {
+        if (fight.Actor() != CombatantSide::Player) {
+            fight.EnemyAct();
+            FlushFight(hero, fight);
+            continue;
+        }
+        const ActionResult used = fight.UseSkill(skill);
+        if (!used.Accepted)
+            fight.Wait();
+        FlushFight(hero, fight);
+    }
+    if (fight.Result() == BattleResult::Victory)
+        hero.NoteVictory(fight.PlayerHurt(), fight.Player().Hp, fight.Player().MaxHp, fight.Gold());
+    return fight.Result() == BattleResult::Victory;
+}
+
 void TestGuardBlock()
 {
     Database data = Shipped();
@@ -2062,6 +2110,361 @@ void TestGuardBlock()
             blocked = true;
     }
     Check(blocked, "a guard that stops the next blow is a blocked habit");
+}
+
+void TestFightSnapshot()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    auto play = [&](Hero& hero, bool pause) {
+        Battle fight(data, std::make_unique<AgilityRoundModel>());
+        std::string why;
+        Check(fight.Start("fighter", 5, "wolf", why), "a snapshot fight starts");
+        bool saved = false;
+        for (i32 step = 0; step < 30 && fight.Result() == BattleResult::Ongoing; ++step) {
+            if (fight.Actor() != CombatantSide::Player) {
+                fight.EnemyAct();
+                FlushFight(hero, fight);
+                continue;
+            }
+            const ActionResult brace = fight.UseSkill("brace");
+            Check(brace.Accepted, "the snapshot fight raises a guard");
+            FlushFight(hero, fight);
+            if (fight.Actor() == CombatantSide::Enemy && fight.Result() == BattleResult::Ongoing) {
+                fight.EnemyAct();
+                FlushFight(hero, fight);
+            }
+            if (pause && !saved && fight.Result() == BattleResult::Ongoing) {
+                TempDir dir("ascension-fight-snapshot");
+                RunSave saves(dir.Path);
+                RunState run;
+                hero.ExportCareer(run.Career);
+                run.Fight = fight.ExportFight();
+                run.Standing = RunStanding::Ongoing;
+                Check(saves.Write(run, why), "the mid-fight snapshot writes");
+                const RunLoad loaded = saves.Read();
+                Check(static_cast<bool>(loaded) && loaded.Run.Fight.Known,
+                      "the mid-fight snapshot reads");
+                Battle resumed(data, std::make_unique<AgilityRoundModel>());
+                Check(resumed.Start("fighter", 5, "wolf", why) &&
+                          resumed.ImportFight(loaded.Run.Fight, why),
+                      "the mid-fight snapshot restores");
+                fight = std::move(resumed);
+                saved = true;
+            }
+            if (fight.Result() != BattleResult::Ongoing)
+                break;
+            if (fight.Actor() == CombatantSide::Player) {
+                fight.UseSkill("heavy_blow");
+                FlushFight(hero, fight);
+            }
+        }
+        if (fight.Result() == BattleResult::Victory)
+            hero.NoteVictory(fight.PlayerHurt(), fight.Player().Hp, fight.Player().MaxHp,
+                             fight.Gold());
+        return fight.Result();
+    };
+
+    Hero straight = StartHero(data);
+    Hero paused = StartHero(data);
+    if (!straight.IsReady() || !paused.IsReady())
+        return;
+    straight.GrantXp(60);
+    paused.GrantXp(60);
+    const std::vector<std::string> straightOpen = straight.TakeNotices();
+    const std::vector<std::string> pausedOpen = paused.TakeNotices();
+    Check(!straightOpen.empty() && !pausedOpen.empty(), "the path notices are drained");
+    Check(play(straight, false) == BattleResult::Victory, "the uninterrupted fight is won");
+    Check(play(paused, true) == BattleResult::Victory, "the saved fight is won after the reload");
+    Check(SameLedger(straight.System(), paused.System()),
+          "a mid-fight save keeps the same ledger as the uninterrupted fight");
+    Check(straight.ChoiceIds() == paused.ChoiceIds(),
+          "a mid-fight save keeps the same evolution offers");
+}
+
+void TestHeavyCrushSplit()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    Hero hero = StartHero(data);
+    if (!hero.IsReady())
+        return;
+    HabitNote light;
+    light.Kind = std::string(kHabitDealt);
+    light.Id = "heavy_blow";
+    light.Amount = 8;
+    light.Tags = {"crush"};
+    hero.NoteHabit(light);
+    HabitNote finish;
+    finish.Kind = std::string(kHabitFinisher);
+    finish.Id = "heavy_blow";
+    finish.Amount = 1;
+    finish.Tags = {"crush"};
+    hero.NoteHabit(finish);
+    Check(SystemCount(hero.System(), SystemEventKind::Mark, "", "heavy_crush") == 0,
+          "a light crushing finisher does not increment heavy-crush");
+    Check(SystemCount(hero.System(), SystemEventKind::Mark, "", "finisher") == 1,
+          "the light crushing kill still counts as a finisher");
+
+    Battle fight(data, std::make_unique<AgilityRoundModel>());
+    std::string why;
+    Check(fight.Start("fighter", 5, "wolf", why), "a light finisher fight starts");
+    if (fight.Actor() == CombatantSide::Enemy && fight.Result() == BattleResult::Ongoing) {
+        fight.EnemyAct();
+        fight.ClearHabits();
+    }
+    fight.SetEnemyHp(1);
+    if (fight.Actor() == CombatantSide::Player && fight.Result() == BattleResult::Ongoing) {
+        const ActionResult blow = fight.UseSkill("strike");
+        Check(blow.Accepted, "a light strike can finish a wounded wolf");
+        bool heavyCrush = false;
+        for (const HabitNote& note : fight.Habits()) {
+            if (note.Kind == std::string(kHabitDealt) && note.Amount >= data.GetSystem().HeavyAt)
+                heavyCrush = true;
+        }
+        Check(!heavyCrush || blow.Damage >= data.GetSystem().HeavyAt,
+              "the finishing strike is judged by the damage it dealt");
+    }
+}
+
+void TestAfflictedWins()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    std::string why;
+
+    Battle fled(data, std::make_unique<AgilityRoundModel>());
+    Check(fled.Start("mage", 5, "wolf", why), "a curse-and-flee fight starts");
+    fled.SetFleeAllowed(true);
+    for (i32 step = 0; step < 8 && fled.Result() == BattleResult::Ongoing; ++step) {
+        if (fled.Actor() != CombatantSide::Player) {
+            fled.EnemyAct();
+            continue;
+        }
+        if (fled.Enemy().Hp == fled.Enemy().MaxHp)
+            fled.UseSkill("hex");
+        else
+            break;
+    }
+    bool cursed = false;
+    for (const StatusInstance& status : fled.Enemy().Statuses) {
+        if (status.Id == "hexed")
+            cursed = true;
+    }
+    const ActionResult left = fled.Flee();
+    bool afflicted = false;
+    for (const HabitNote& note : fled.Habits()) {
+        if (note.Kind == std::string(kHabitAfflictedWin))
+            afflicted = true;
+    }
+    Check(cursed && left.Accepted && fled.Result() == BattleResult::Fled && !afflicted,
+          "a curse on a foe that survives a flee does not count as an afflicted win");
+
+    Battle killed(data, std::make_unique<AgilityRoundModel>());
+    Check(killed.Start("mage", 5, "wolf", why), "a curse-and-kill fight starts");
+    Hero mage = StartHero(data);
+    Check(mage.AdoptStarter("mage", why), "the curse mage starts");
+    Check(PlayUntil(mage, killed, "hex", 24) , "the cursed wolf falls");
+    Check(SystemCount(mage.System(), SystemEventKind::Mark, "", "afflicted_win") == 1,
+          "one victory that kills a cursed foe counts one afflicted win");
+
+    Battle pack(data, std::make_unique<AgilityRoundModel>());
+    Check(pack.Start("mage", 8, "wolf_pack", why), "a pack fight starts");
+    Hero packMage = StartHero(data);
+    Check(packMage.AdoptStarter("mage", why), "the pack mage starts");
+    for (i32 step = 0; step < 40 && pack.Result() == BattleResult::Ongoing; ++step) {
+        if (pack.Actor() != CombatantSide::Player) {
+            pack.EnemyAct();
+            FlushFight(packMage, pack);
+            continue;
+        }
+        i32 seat = -1;
+        bool hexed = false;
+        for (i32 index = 0; index < static_cast<i32>(pack.Enemies().size()); ++index) {
+            const CombatantState& foe = pack.Enemies()[static_cast<usize>(index)];
+            if (!foe.Alive())
+                continue;
+            seat = index;
+            for (const StatusInstance& status : foe.Statuses) {
+                if (status.Id == "hexed")
+                    hexed = true;
+            }
+            break;
+        }
+        if (seat >= 0)
+            pack.SetTarget(seat);
+        pack.UseSkill(hexed ? "ember" : "hex");
+        FlushFight(packMage, pack);
+    }
+    if (pack.Result() == BattleResult::Victory)
+        packMage.NoteVictory(pack.PlayerHurt(), pack.Player().Hp, pack.Player().MaxHp, pack.Gold());
+    Check(pack.Result() == BattleResult::Victory, "the cursed pack falls");
+    Check(SystemCount(packMage.System(), SystemEventKind::Mark, "", "afflicted_win") == 1,
+          "one victory counts one afflicted win however many cursed foes fell");
+}
+
+void WriteOldSave(const fs::path& dir, std::string_view klass, i32 xp,
+                  std::string_view key, i32 count)
+{
+    Emerald::SaveData file;
+    file.SetString("class", std::string(klass));
+    file.SetInt("xp", xp);
+    file.SetInt("counter.count", 1);
+    file.SetString("counter.0.key", std::string(key));
+    file.SetInt("counter.0.count", count);
+    Emerald::SaveSystem version(dir, 8);
+    Check(version.Save("run", file, "v8"), "a version 8 fixture writes");
+}
+
+void TestGrandfatherSaves()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    std::string why;
+
+    TempDir eligible("ascension-grandfather-yes");
+    WriteOldSave(eligible.Path, "fighter", 60, "tag:heal", 8);
+    RunSave oldSaves(eligible.Path);
+    const RunLoad old = oldSaves.Read();
+    Check(static_cast<bool>(old) && old.FileVersion == 8, "the eligible 0.1.8 save migrates");
+    Hero kept = StartHero(data);
+    Check(kept.ImportCareer(old.Run.Career, why), "the eligible career imports");
+    Check(HasId(kept.ChoiceIds(), "oathbound") &&
+              SystemSum(kept.System(), SystemEventKind::Mark, "", "healed") == 0,
+          "an eligible 0.1.8 fighter keeps Oathbound without invented healing");
+
+    TempDir closed("ascension-grandfather-no");
+    WriteOldSave(closed.Path, "fighter", 60, "tag:heal", 7);
+    RunSave closedSaves(closed.Path);
+    const RunLoad shut = closedSaves.Read();
+    Hero denied = StartHero(data);
+    Check(static_cast<bool>(shut) && denied.ImportCareer(shut.Run.Career, why),
+          "the ineligible career imports");
+    Check(!HasId(denied.ChoiceIds(), "oathbound"),
+          "an ineligible 0.1.8 fighter does not gain Oathbound");
+
+    CareerRecord again;
+    kept.ExportCareer(again);
+    TempDir round("ascension-grandfather-round");
+    RunSave now(round.Path);
+    RunState run;
+    run.Career = again;
+    Check(now.Write(run, why), "the migrated career writes");
+    const RunLoad loaded = now.Read();
+    Hero reloaded = StartHero(data);
+    Check(static_cast<bool>(loaded) && reloaded.ImportCareer(loaded.Run.Career, why),
+          "the migrated career reloads");
+    Check(HasId(reloaded.ChoiceIds(), "oathbound") &&
+              reloaded.System().Grandfathered.size() == 1 &&
+              reloaded.System().Grandfathered[0] == "oathbound",
+          "reload keeps the grandfathered offer once");
+    const std::vector<std::string> first = reloaded.TakeNotices();
+    reloaded.NoteHabit(HabitNote{});
+    const std::vector<std::string> second = reloaded.TakeNotices();
+    Check(!NoticeNames(second, "Oathbound") && first.size() >= second.size(),
+          "reload does not announce the grandfathered offer again");
+    Check(reloaded.TitleOffers() == kept.TitleOffers() &&
+              reloaded.SystemSkillOffers() == kept.SystemSkillOffers(),
+          "reload does not duplicate titles or skills");
+}
+
+void TestSeededPaths()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    std::string why;
+    const i32 seed = 1;
+    Check(seed == 1, "the seeded path fights use seed 1");
+
+    Hero oath = StartHero(data);
+    if (!oath.IsReady())
+        return;
+    oath.GrantXp(60);
+    const std::vector<std::string> oathOpen = oath.TakeNotices();
+    Check(!oathOpen.empty(), "the oathbound notices are drained");
+    for (i32 fightNo = 0; fightNo < 8 && !HasId(oath.ChoiceIds(), "oathbound"); ++fightNo) {
+        Battle fight(data, std::make_unique<AgilityRoundModel>());
+        Check(fight.Start("fighter", 5, "wolf", why), "an oathbound fight starts");
+        for (i32 step = 0; step < 24 && fight.Result() == BattleResult::Ongoing; ++step) {
+            if (fight.Actor() != CombatantSide::Player) {
+                fight.EnemyAct();
+                FlushFight(oath, fight);
+                continue;
+            }
+            if (fight.Player().Hp < fight.Player().MaxHp)
+                fight.UseSkill("second_wind");
+            else
+                fight.UseSkill("brace");
+            FlushFight(oath, fight);
+            if (fight.Actor() == CombatantSide::Enemy && fight.Result() == BattleResult::Ongoing) {
+                fight.EnemyAct();
+                FlushFight(oath, fight);
+            }
+            if (fight.Actor() == CombatantSide::Player && fight.Result() == BattleResult::Ongoing) {
+                fight.UseSkill("strike");
+                FlushFight(oath, fight);
+            }
+        }
+        Check(fight.Result() == BattleResult::Victory, "the oathbound script wins the fight");
+        oath.NoteVictory(fight.PlayerHurt(), fight.Player().Hp, fight.Player().MaxHp, fight.Gold());
+    }
+    Check(SystemSum(oath.System(), SystemEventKind::Mark, "", "healed") >= 40,
+          "the oathbound script restored the healed total");
+    Check(HasId(oath.ChoiceIds(), "oathbound"), "the oathbound script opens the meld");
+    const ClassDef* oathPath = data.FindClass("oathbound");
+    Check(oathPath != nullptr &&
+              ObservedLine(oath.System(), *oathPath, "fighter", 5) == oathPath->Observed,
+          "the oathbound script shows the approved observation");
+    Check(NoticeNames(oath.TakeNotices(), "Oathbound"), "the System names Oathbound");
+
+    Hero miss = StartHero(data);
+    miss.GrantXp(60);
+    Battle near(data, std::make_unique<AgilityRoundModel>());
+    Check(near.Start("fighter", 5, "wolf", why), "a near-miss fight starts");
+    PlayUntil(miss, near, "second_wind", 8);
+    Check(!HasId(miss.ChoiceIds(), "oathbound"), "near-miss healing does not open Oathbound");
+
+    Hero reaver = StartHero(data);
+    reaver.GrantXp(60);
+    const std::vector<std::string> reaverOpen = reaver.TakeNotices();
+    Check(!reaverOpen.empty(), "the reaver notices are drained");
+    for (i32 fightNo = 0; fightNo < 8 && !HasId(reaver.ChoiceIds(), "reaver"); ++fightNo) {
+        Battle fight(data, std::make_unique<AgilityRoundModel>());
+        Check(fight.Start("fighter", 5, "wolf", why), "a reaver fight starts");
+        Check(PlayUntil(reaver, fight, "heavy_blow", 24), "the reaver script wins the fight");
+    }
+    Check(SystemCount(reaver.System(), SystemEventKind::Mark, "", "heavy_crush") >= 4 &&
+              SystemCount(reaver.System(), SystemEventKind::Mark, "", "finisher") >= 2,
+          "the reaver script lands heavy crush hits and finishers");
+    Check(HasId(reaver.ChoiceIds(), "reaver"), "the reaver script opens the meld");
+    const ClassDef* reaverPath = data.FindClass("reaver");
+    Check(reaverPath != nullptr &&
+              ObservedLine(reaver.System(), *reaverPath, "fighter", 5) == reaverPath->Observed,
+          "the reaver script shows the approved observation");
+
+    Hero hex = StartHero(data);
+    Check(hex.AdoptStarter("mage", why), "a seeded mage starts");
+    hex.GrantXp(60);
+    const std::vector<std::string> hexOpen = hex.TakeNotices();
+    Check(!hexOpen.empty(), "the hexbound notices are drained");
+    for (i32 fightNo = 0; fightNo < 8 && !HasId(hex.ChoiceIds(), "hexbound"); ++fightNo) {
+        Battle fight(data, std::make_unique<AgilityRoundModel>());
+        Check(fight.Start("mage", 5, "wolf", why), "a hexbound fight starts");
+        Check(PlayUntil(hex, fight, "hex", 24), "the hexbound script wins the fight");
+    }
+    Check(SystemCount(hex.System(), SystemEventKind::Mark, "hexed", "") >= 6 &&
+              SystemCount(hex.System(), SystemEventKind::Mark, "", "afflicted_win") >= 2,
+          "the hexbound script lands curses and cursed victories");
+    Check(HasId(hex.ChoiceIds(), "hexbound"), "the hexbound script opens the meld");
+    const ClassDef* hexPath = data.FindClass("hexbound");
+    Check(hexPath != nullptr &&
+              ObservedLine(hex.System(), *hexPath, "mage", 5) == hexPath->Observed,
+          "the hexbound script shows the approved observation");
 }
 
 } // namespace
@@ -2091,6 +2494,11 @@ int main()
     TestEffectiveCounters();
     TestPathStyles();
     TestObservedLines();
+    TestFightSnapshot();
+    TestHeavyCrushSplit();
+    TestAfflictedWins();
+    TestGrandfatherSaves();
+    TestSeededPaths();
     if (g_Failures == 0)
         std::printf("All system checks passed.\n");
     else

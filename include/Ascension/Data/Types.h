@@ -330,6 +330,8 @@ inline constexpr std::string_view kHabitFinisher = "finisher";
 inline constexpr std::string_view kHabitDefensiveWin = "defensive_win";
 inline constexpr std::string_view kHabitAfflictedWin = "afflicted_win";
 inline constexpr std::string_view kHabitAggressiveWin = "aggressive_win";
+inline constexpr std::string_view kHabitHeavyCrush = "heavy_crush";
+inline constexpr std::string_view kHabitMarkedKill = "marked_kill";
 
 // One observed habit. Kind is one of the ids above. Id is a skill, item, status, or
 // map when the fact has one. Amount is the damage, the gold, or 1. Tags are the
