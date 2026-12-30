@@ -316,7 +316,8 @@ struct DeedDef {
 };
 
 // Facts the fight can report. The tag each one writes lives in titles.json, under
-// system.marks. Dealt is not a counter: a blow at least heavyAt becomes the heavy mark.
+// system.marks. Dealt is not a counter: Battle tags a blow heavy when it clears the
+// heavy share of the target's max health.
 inline constexpr std::string_view kHabitBlocked = "blocked";
 inline constexpr std::string_view kHabitHealed = "healed";
 inline constexpr std::string_view kHabitDealt = "dealt";
@@ -334,6 +335,7 @@ inline constexpr std::string_view kHabitAfflictedWin = "afflicted_win";
 inline constexpr std::string_view kHabitAggressiveWin = "aggressive_win";
 inline constexpr std::string_view kHabitHeavyCrush = "heavy_crush";
 inline constexpr std::string_view kHabitMarkedKill = "marked_kill";
+inline constexpr std::string_view kHabitCastLow = "cast_low";
 
 // One observed habit. Kind is one of the ids above. Id is a skill, item, status, or
 // map when the fact has one. Amount is the damage, the gold, or 1. Tags are the
@@ -412,10 +414,10 @@ struct SystemRules {
     std::string LogLabel = "SYSTEM";
     std::string LogEmpty = "The System has written nothing.";
     i32 LogKeep = 32;
-    i32 HeavyAt = 16;
-    // A hit is heavy when the skill is crush-tagged, or the damage is at least this
-    // percent of the target's max health. Battle writes the heavy tag. HeavyAt is
-    // kept so an older titles file still loads.
+    // A crush-tagged hit is heavy when the damage is at least heavyCrushPercent of
+    // the target's max health. Any other hit is heavy at heavyPercent. Battle writes
+    // the heavy tag. An older titles file may still name heavyAt; the loader ignores it.
+    i32 HeavyCrushPercent = 35;
     i32 HeavyPercent = 70;
     i32 DefendPercent = 20;
     i32 DefendMin = 8;

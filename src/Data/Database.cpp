@@ -1750,7 +1750,7 @@ SystemRules DefaultSystemRules()
                            "fled",           "untouched",      "clutch",         "gold",
                            "step",           "region",         "finisher",       "defensive_win",
                            "afflicted_win",  "aggressive_win", "heavy_crush",
-                           "marked_kill"};
+                           "marked_kill",    "cast_low"};
     for (const char* kind : kinds)
         PushMark(rules, kind, kind);
     return rules;
@@ -1765,8 +1765,8 @@ bool ReadSystem(const Json& object, SystemRules& rules, std::string& error)
     std::string unknown;
     if (!AllowKeys(object,
                    {"title", "skill", "meld", "observed", "evolution", "paths", "log", "empty",
-                    "logKeep", "heavyAt", "heavyPercent", "defendPercent", "defendMin",
-                    "aggressiveTurns", "aggressiveHits", "clutchPercent", "marks"},
+                    "logKeep", "heavyAt", "heavyCrushPercent", "heavyPercent", "defendPercent",
+                    "defendMin", "aggressiveTurns", "aggressiveHits", "clutchPercent", "marks"},
                    unknown)) {
         error = "unknown field " + Quote(unknown);
         return false;
@@ -1789,8 +1789,10 @@ bool ReadSystem(const Json& object, SystemRules& rules, std::string& error)
         return false;
     if (object.contains("empty") && !RequireString(object, "empty", rules.LogEmpty, error))
         return false;
+    i32 ignoredHeavyAt = 16;
     if (!OptionalInt(object, "logKeep", 1, 64, rules.LogKeep, error) ||
-        !OptionalInt(object, "heavyAt", 1, 9999, rules.HeavyAt, error) ||
+        !OptionalInt(object, "heavyAt", 1, 9999, ignoredHeavyAt, error) ||
+        !OptionalInt(object, "heavyCrushPercent", 1, 100, rules.HeavyCrushPercent, error) ||
         !OptionalInt(object, "heavyPercent", 1, 100, rules.HeavyPercent, error) ||
         !OptionalInt(object, "defendPercent", 1, 100, rules.DefendPercent, error) ||
         !OptionalInt(object, "defendMin", 1, 9999, rules.DefendMin, error) ||

@@ -724,6 +724,11 @@ bool Battle::Build(std::string& error, bool keepWounds)
     return true;
 }
 
+void Battle::SetSeed(i32 seed)
+{
+    m_Seed = seed < 0 ? 0 : seed;
+}
+
 bool Battle::Start(std::string_view classId, i32 level, std::string_view enemyId,
                    std::string& error)
 {
@@ -761,7 +766,7 @@ bool Battle::StartFight(std::string_view classId, i32 level, std::string_view en
     m_EncounterId.clear();
     m_FallbackEnemy.clear();
     m_EncounterName.clear();
-    m_RandomCursor = 0;
+    m_RandomCursor = m_Seed;
     m_Target = 0;
     m_BaseCount = 0;
     m_Started = false;
@@ -1980,6 +1985,8 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
     result.Accepted = true;
     result.SkillId = skill.Id;
     const bool hero = &user == &m_Player;
+    const bool castLow = hero && !skill.School.empty() && user.MaxHp > 0 &&
+                         static_cast<i64>(user.Hp) * 2 <= user.MaxHp;
     i32 userIndex = -1;
     if (!hero) {
         const i32 count = static_cast<i32>(m_Enemies.size());
@@ -2076,10 +2083,13 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                 const HitLanded landed = LandHit(user, foe, raw);
                 if (hero && !aim.Player && landed.Taken > 0) {
                     std::vector<std::string> tags = skill.Tags;
-                    const bool heavy = HasTag(skill.Tags, "crush") ||
-                                       (foe.MaxHp > 0 && m_Data != nullptr &&
-                                        landed.Taken * 100 >=
-                                            foe.MaxHp * m_Data->GetSystem().HeavyPercent);
+                    const bool crush = HasTag(skill.Tags, "crush");
+                    const i32 share = m_Data == nullptr
+                                          ? (crush ? 35 : 70)
+                                          : (crush ? m_Data->GetSystem().HeavyCrushPercent
+                                                   : m_Data->GetSystem().HeavyPercent);
+                    const bool heavy =
+                        foe.MaxHp > 0 && landed.Taken * 100 >= foe.MaxHp * share;
                     if (heavy)
                         tags.push_back("heavy");
                     RememberHabit(kHabitDealt, skill.Id, landed.Taken, tags);
@@ -2330,6 +2340,20 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
     if (!phaseNote.empty()) {
         result.Text += " ";
         result.Text += phaseNote;
+    }
+
+    if (castLow) {
+        bool resolved = taken > 0 || sawGuard || result.Healing > 0 || sawEmpower || sawHarden ||
+                        sawReflect;
+        if (!resolved) {
+            for (const HabitNote& note : m_Habits) {
+                if (note.Kind == kHabitStatus || note.Kind == kHabitHealed ||
+                    note.Kind == kHabitBlocked)
+                    resolved = true;
+            }
+        }
+        if (resolved)
+            RememberHabit(kHabitCastLow, skill.Id, 1, {});
     }
 
     FinishIfDead();

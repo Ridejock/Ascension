@@ -249,6 +249,10 @@ public:
 
     bool Start(std::string_view classId, i32 level, std::string_view enemyId, std::string& error);
 
+    // Sets the fight's random cursor. Call it before Start. A fight that never
+    // calls this starts at cursor 0, which is the old order.
+    void SetSeed(i32 seed);
+
     // Same fight, starting at `pools` instead of full. A win's leftover HP and focus are
     // what the caller passes the next time.
     bool Start(std::string_view classId, i32 level, std::string_view enemyId, OpeningPools pools,
@@ -480,6 +484,7 @@ private:
     i32 m_Level = 1;
     i32 m_BaseCount = 0;
     i32 m_Target = 0;
+    i32 m_Seed = 0;
     i32 m_RandomCursor = 0;
     CombatantState m_Player;
     std::vector<CombatantState> m_Enemies;

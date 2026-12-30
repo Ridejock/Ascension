@@ -190,8 +190,8 @@ struct TitleFact {
 void DispatchSystem(SystemState& state, const Database& data, std::string_view classId, i32 level,
                     const SystemEvent& event);
 
-// Turns one habit into mark counters. Gold adds its amount. A dealt blow at least
-// heavyAt adds one heavy mark. A region id is counted once. Other habits add one,
+// Turns one habit into mark counters. Gold adds its amount. A dealt blow tagged
+// heavy adds one heavy mark. A region id is counted once. Other habits add one,
 // plus the note's own tags and the tag the data maps that kind to.
 void NoteHabit(SystemState& state, const Database& data, std::string_view classId, i32 level,
                const HabitNote& note);

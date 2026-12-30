@@ -9,7 +9,7 @@
     "log": "SYSTEM",
     "empty": "The System has written nothing.",
     "logKeep": 32,
-    "heavyAt": 16,
+    "heavyCrushPercent": 35,
     "heavyPercent": 70,
     "defendPercent": 20,
     "defendMin": 8,
@@ -32,7 +32,8 @@
       "afflicted_win": "afflicted_win",
       "aggressive_win": "aggressive_win",
       "heavy_crush": "heavy_crush",
-      "marked_kill": "marked_kill"
+      "marked_kill": "marked_kill",
+      "cast_low": "cast_low"
     }
   },
   "sheet": {

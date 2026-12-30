@@ -1261,7 +1261,7 @@ void TestHabitCounts()
     Check(SystemCount(state, SystemEventKind::Mark, "", "heavy") == 0, "a small blow is not heavy");
     HabitNote heavy;
     heavy.Kind = std::string(kHabitDealt);
-    heavy.Amount = data.GetSystem().HeavyAt;
+    heavy.Amount = 16;
     heavy.Tags = {"heavy"};
     NoteHabit(state, data, "fighter", 1, heavy);
     Check(SystemCount(state, SystemEventKind::Mark, "", "heavy") == 1, "a blow tagged heavy is heavy");
@@ -2004,15 +2004,15 @@ void TestObservedLines()
     pact.GrantXp(60);
     Check(warlock != nullptr &&
               ObservedLine(pact.System(), *warlock, "mage", 5) == warlock->ObservedFallback,
-          "warlock shows the quiet line before both hex and ember have landed");
+          "warlock shows the quiet line before hex and low-health casts have landed");
     for (i32 n = 0; n < 3; ++n)
         NoteHabitKind(pact, kHabitDealt, "hex", 6);
     Check(ObservedLine(pact.System(), *warlock, "mage", 5) == warlock->ObservedFallback,
           "hex alone does not show the warlock deed line");
     for (i32 n = 0; n < 3; ++n)
-        NoteHabitKind(pact, kHabitDealt, "ember", 8);
+        NoteHabitKind(pact, kHabitCastLow, "hex", 1);
     Check(ObservedLine(pact.System(), *warlock, "mage", 5) == warlock->Observed,
-          "warlock shows the deed line after landed hex and ember hits");
+          "warlock shows the deed line after landed hex and low-health casts");
 
     Hero rogue = StartHero(data);
     Check(rogue.AdoptStarter("rogue", why), "an observed rogue starts");
@@ -2388,11 +2388,72 @@ void TestGrandfatherSaves()
     const std::vector<std::string> first = reloaded.TakeNotices();
     reloaded.NoteHabit(HabitNote{});
     const std::vector<std::string> second = reloaded.TakeNotices();
-    Check(!NoticeNames(second, "Oathbound") && first.size() >= second.size(),
-          "reload does not announce the grandfathered offer again");
+    Check(second.empty(), "reload does not announce the grandfathered offer again");
     Check(reloaded.TitleOffers() == kept.TitleOffers() &&
               reloaded.SystemSkillOffers() == kept.SystemSkillOffers(),
           "reload does not duplicate titles or skills");
+
+    TempDir reaverYes("ascension-grandfather-reaver");
+    WriteOldSave(reaverYes.Path, "fighter", 60, "skill.tag:crush", 8);
+    RunSave reaverSaves(reaverYes.Path);
+    const RunLoad reaverOld = reaverSaves.Read();
+    Hero reaverKept = StartHero(data);
+    Check(static_cast<bool>(reaverOld) && reaverKept.ImportCareer(reaverOld.Run.Career, why),
+          "the eligible reaver career imports");
+    Check(HasId(reaverKept.ChoiceIds(), "reaver") &&
+              SystemCount(reaverKept.System(), SystemEventKind::Mark, "", "heavy_crush") == 0,
+          "an eligible 0.1.8 fighter keeps Reaver without invented crush hits");
+
+    TempDir reaverNo("ascension-grandfather-reaver-no");
+    WriteOldSave(reaverNo.Path, "fighter", 60, "skill.tag:crush", 7);
+    RunSave reaverShut(reaverNo.Path);
+    const RunLoad reaverClosed = reaverShut.Read();
+    Hero reaverDenied = StartHero(data);
+    Check(static_cast<bool>(reaverClosed) && reaverDenied.ImportCareer(reaverClosed.Run.Career, why),
+          "the ineligible reaver career imports");
+    Check(!HasId(reaverDenied.ChoiceIds(), "reaver"),
+          "an ineligible 0.1.8 fighter does not gain Reaver");
+
+    TempDir hexYes("ascension-grandfather-hex");
+    WriteOldSave(hexYes.Path, "mage", 60, "mark:hexed", 8);
+    RunSave hexSaves(hexYes.Path);
+    const RunLoad hexOld = hexSaves.Read();
+    Hero hexKept = StartHero(data);
+    Check(static_cast<bool>(hexOld) && hexKept.ImportCareer(hexOld.Run.Career, why),
+          "the eligible hexbound career imports");
+    Check(HasId(hexKept.ChoiceIds(), "hexbound") &&
+              SystemCount(hexKept.System(), SystemEventKind::Mark, "", "afflicted_win") == 0,
+          "an eligible 0.1.8 mage keeps Hexbound without invented afflicted wins");
+
+    TempDir hexNo("ascension-grandfather-hex-no");
+    WriteOldSave(hexNo.Path, "mage", 60, "mark:hexed", 7);
+    RunSave hexShut(hexNo.Path);
+    const RunLoad hexClosed = hexShut.Read();
+    Hero hexDenied = StartHero(data);
+    Check(static_cast<bool>(hexClosed) && hexDenied.ImportCareer(hexClosed.Run.Career, why),
+          "the ineligible hexbound career imports");
+    Check(!HasId(hexDenied.ChoiceIds(), "hexbound"),
+          "an ineligible 0.1.8 mage does not gain Hexbound");
+
+    CareerRecord hexAgain;
+    hexKept.ExportCareer(hexAgain);
+    TempDir hexRound("ascension-grandfather-hex-round");
+    RunSave hexNow(hexRound.Path);
+    RunState hexRun;
+    hexRun.Career = hexAgain;
+    Check(hexNow.Write(hexRun, why), "the migrated hexbound career writes");
+    const RunLoad hexLoaded = hexNow.Read();
+    Hero hexReloaded = StartHero(data);
+    Check(static_cast<bool>(hexLoaded) && hexReloaded.ImportCareer(hexLoaded.Run.Career, why),
+          "the migrated hexbound career reloads");
+    Check(HasId(hexReloaded.ChoiceIds(), "hexbound") &&
+              hexReloaded.System().Grandfathered.size() == 1 &&
+              hexReloaded.System().Grandfathered[0] == "hexbound",
+          "reload keeps the grandfathered Hexbound offer once");
+    const std::vector<std::string> hexFirst = hexReloaded.TakeNotices();
+    hexReloaded.NoteHabit(HabitNote{});
+    const std::vector<std::string> hexSecond = hexReloaded.TakeNotices();
+    Check(hexSecond.empty(), "reload does not announce the grandfathered Hexbound offer again");
 }
 
 void TestSeededPaths()
@@ -2412,6 +2473,7 @@ void TestSeededPaths()
     Check(!oathOpen.empty(), "the oathbound notices are drained");
     for (i32 fightNo = 0; fightNo < 6; ++fightNo) {
         Battle fight(data, std::make_unique<AgilityRoundModel>());
+        fight.SetSeed(seed);
         Check(fight.Start("fighter", 5, "bandit", why), "an oathbound fight starts");
         for (i32 step = 0; step < 64 && fight.Result() == BattleResult::Ongoing; ++step) {
             if (fight.Actor() != CombatantSide::Player) {
@@ -2446,6 +2508,7 @@ void TestSeededPaths()
     Hero miss = StartHero(data);
     miss.GrantXp(60);
     Battle near(data, std::make_unique<AgilityRoundModel>());
+    near.SetSeed(seed);
     Check(near.Start("fighter", 5, "wolf", why), "a near-miss fight starts");
     PlayUntil(miss, near, "second_wind", 8);
     Check(!HasId(miss.ChoiceIds(), "oathbound"), "near-miss healing does not open Oathbound");
@@ -2456,6 +2519,7 @@ void TestSeededPaths()
     Check(!reaverOpen.empty(), "the reaver notices are drained");
     for (i32 fightNo = 0; fightNo < 8 && !HasId(reaver.ChoiceIds(), "reaver"); ++fightNo) {
         Battle fight(data, std::make_unique<AgilityRoundModel>());
+        fight.SetSeed(seed);
         Check(fight.Start("fighter", 5, "wolf", why), "a reaver fight starts");
         Check(PlayUntil(reaver, fight, "heavy_blow", 24), "the reaver script wins the fight");
     }
@@ -2475,6 +2539,7 @@ void TestSeededPaths()
     Check(!hexOpen.empty(), "the hexbound notices are drained");
     for (i32 fightNo = 0; fightNo < 8 && !HasId(hex.ChoiceIds(), "hexbound"); ++fightNo) {
         Battle fight(data, std::make_unique<AgilityRoundModel>());
+        fight.SetSeed(seed);
         Check(fight.Start("mage", 5, "wolf", why), "a hexbound fight starts");
         Check(PlayUntil(hex, fight, "hex", 24), "the hexbound script wins the fight");
     }
@@ -2519,6 +2584,44 @@ void TestObserveReachable()
         Check(ObserveSkillsHeld(data, path, path.Observe),
               "a guaranteed observe deed names only skills the base class already has");
     }
+
+    std::string why;
+    Hero mage = StartHero(data);
+    Check(mage.AdoptStarter("mage", why), "a level 4 mage starts");
+    mage.GrantXp(40);
+    Check(mage.Level() == 4, "forty experience is level 4");
+    Battle fight(data, std::make_unique<AgilityRoundModel>());
+    fight.SetSeed(1);
+    Check(fight.Start("mage", 4, "wolf", why), "a low-health cast fight starts");
+    if (fight.Actor() == CombatantSide::Enemy && fight.Result() == BattleResult::Ongoing) {
+        fight.EnemyAct();
+        FlushFight(mage, fight);
+    }
+    const ActionResult open = fight.UseSkill("hex");
+    FlushFight(mage, fight);
+    Check(open.Accepted && SystemCount(mage.System(), SystemEventKind::Mark, "", "cast_low") == 0,
+          "a hex cast above half health does not count as a low cast");
+    for (i32 cast = 0; cast < 3; ++cast) {
+        Battle low(data, std::make_unique<AgilityRoundModel>());
+        low.SetSeed(1);
+        Check(low.Start("mage", 4, "bandit", why), "a low-health hex fight starts");
+        if (low.Actor() == CombatantSide::Enemy && low.Result() == BattleResult::Ongoing) {
+            low.EnemyAct();
+            FlushFight(mage, low);
+        }
+        low.SetPlayerHp(low.Player().MaxHp / 2);
+        const ActionResult hexed = low.UseSkill("hex");
+        Check(hexed.Accepted, "a low-health hex is accepted");
+        FlushFight(mage, low);
+    }
+    Check(SystemCount(mage.System(), SystemEventKind::Mark, "hex", "") >= 3 &&
+              SystemCount(mage.System(), SystemEventKind::Mark, "", "cast_low") >= 3,
+          "hex and low-health casts are reachable before level 5");
+    mage.GrantXp(20);
+    const ClassDef* warlock = data.FindClass("warlock");
+    Check(warlock != nullptr && mage.Level() == 5 &&
+              ObservedLine(mage.System(), *warlock, "mage", 5) == warlock->Observed,
+          "the warlock deed line is reachable before level 5");
 }
 
 void TestStyleClassification()
@@ -2534,6 +2637,7 @@ void TestStyleClassification()
     plain.GrantXp(60);
     for (i32 fightNo = 0; fightNo < 4; ++fightNo) {
         Battle fight(data, std::make_unique<AgilityRoundModel>());
+        fight.SetSeed(1);
         Check(fight.Start("fighter", 5, "wolf", why), "a plain strike fight starts");
         Check(PlayUntil(plain, fight, "strike", 24), "the plain strike fight is won");
     }
@@ -2548,6 +2652,7 @@ void TestStyleClassification()
     brace.GrantXp(60);
     for (i32 fightNo = 0; fightNo < 4; ++fightNo) {
         Battle fight(data, std::make_unique<AgilityRoundModel>());
+        fight.SetSeed(1);
         Check(fight.Start("fighter", 5, "wolf", why), "a one-brace fight starts");
         bool braced = false;
         for (i32 step = 0; step < 24 && fight.Result() == BattleResult::Ongoing; ++step) {
@@ -2571,6 +2676,26 @@ void TestStyleClassification()
     }
     Check(SystemCount(brace.System(), SystemEventKind::Mark, "", "defensive_win") == 0,
           "one Brace per fight does not count as a defensive win");
+
+    Hero cleaver = StartHero(data);
+    Battle light(data, std::make_unique<AgilityRoundModel>());
+    light.SetSeed(1);
+    Check(light.Start("reaver", 5, "bandit", why), "a light cleave fight starts");
+    if (light.Actor() == CombatantSide::Enemy && light.Result() == BattleResult::Ongoing) {
+        light.EnemyAct();
+        light.ClearHabits();
+    }
+    light.SetEnemyHp(8);
+    const ActionResult swing = light.UseSkill("cleave");
+    Check(swing.Accepted && light.Result() == BattleResult::Victory,
+          "a light cleave can finish a wounded bandit");
+    Check(swing.Damage * 100 < light.Enemy().MaxHp * data.GetSystem().HeavyCrushPercent,
+          "the finishing cleave stayed under the crush heavy share");
+    FlushFight(cleaver, light);
+    Check(SystemCount(cleaver.System(), SystemEventKind::Mark, "", "heavy_crush") == 0 &&
+              SystemSum(cleaver.System(), SystemEventKind::Mark, "", "heavy") == 0 &&
+              !HasId(cleaver.TitleOffers(), "crusher"),
+          "a light cleave kill does not raise heavy-crush, the heavy sum, or Crusher");
 }
 
 } // namespace

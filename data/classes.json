@@ -226,7 +226,7 @@
       "observe": {
         "all": [
           { "on": "mark", "id": "hex", "atLeast": 3 },
-          { "on": "mark", "id": "ember", "atLeast": 3 }
+          { "on": "mark", "tag": "cast_low", "atLeast": 3 }
         ]
       },
       "rarity": "uncommon",
