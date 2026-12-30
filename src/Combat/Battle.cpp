@@ -2343,16 +2343,16 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
     }
 
     if (castLow) {
-        bool resolved = taken > 0 || sawGuard || result.Healing > 0 || sawEmpower || sawHarden ||
-                        sawReflect;
-        if (!resolved) {
+        // Only an offensive spell that lands counts. A ward or a heal at low
+        // health is not a cast_low, even if the ward later prevents damage.
+        bool landed = taken > 0;
+        if (!landed) {
             for (const HabitNote& note : m_Habits) {
-                if (note.Kind == kHabitStatus || note.Kind == kHabitHealed ||
-                    note.Kind == kHabitBlocked)
-                    resolved = true;
+                if (note.Kind == kHabitStatus)
+                    landed = true;
             }
         }
-        if (resolved)
+        if (landed)
             RememberHabit(kHabitCastLow, skill.Id, 1, {});
     }
 

@@ -2355,7 +2355,21 @@ void TestGrandfatherSaves()
     const RunLoad old = oldSaves.Read();
     Check(static_cast<bool>(old) && old.FileVersion == 8, "the eligible 0.1.8 save migrates");
     Hero kept = StartHero(data);
+    const std::vector<std::string> keptStart = kept.TakeNotices();
+    Check(keptStart.empty(), "a fresh fighter has no System notices yet");
     Check(kept.ImportCareer(old.Run.Career, why), "the eligible career imports");
+    const std::vector<std::string> firstLoad = kept.TakeNotices();
+    const std::vector<std::string> expectedLoad = {
+        "[System] Your actions have been observed.",
+        "There is a heat in you that has not yet been spent.",
+        "Ascension available: Berserker.",
+        "You have learned where to stand. Others may one day stand behind you.",
+        "Ascension available: Guardian.",
+        "Where others sought victory through strength alone, you endured. You restored what was lost and held your ground.",
+        "Ascension available: Oathbound.",
+        "Several paths have opened. The choice is yours alone.",
+    };
+    Check(firstLoad == expectedLoad, "the first load announces the three open paths and nothing else");
     Check(HasId(kept.ChoiceIds(), "oathbound") &&
               SystemSum(kept.System(), SystemEventKind::Mark, "", "healed") == 0,
           "an eligible 0.1.8 fighter keeps Oathbound without invented healing");
@@ -2379,16 +2393,24 @@ void TestGrandfatherSaves()
     Check(now.Write(run, why), "the migrated career writes");
     const RunLoad loaded = now.Read();
     Hero reloaded = StartHero(data);
+    const std::vector<std::string> reloadStart = reloaded.TakeNotices();
+    Check(reloadStart.empty(), "the reload hero starts with no notices");
     Check(static_cast<bool>(loaded) && reloaded.ImportCareer(loaded.Run.Career, why),
           "the migrated career reloads");
     Check(HasId(reloaded.ChoiceIds(), "oathbound") &&
               reloaded.System().Grandfathered.size() == 1 &&
               reloaded.System().Grandfathered[0] == "oathbound",
           "reload keeps the grandfathered offer once");
-    const std::vector<std::string> first = reloaded.TakeNotices();
-    reloaded.NoteHabit(HabitNote{});
-    const std::vector<std::string> second = reloaded.TakeNotices();
-    Check(second.empty(), "reload does not announce the grandfathered offer again");
+    const std::vector<std::string> reloadNotices = reloaded.TakeNotices();
+    bool reloadOffer = false;
+    for (const std::string& line : reloadNotices) {
+        if (line.find("Ascension available:") != std::string::npos ||
+            line.find("Path opened:") != std::string::npos ||
+            line.find("[System] Your actions have been observed.") != std::string::npos)
+            reloadOffer = true;
+    }
+    Check(!reloadOffer && reloadNotices.empty(),
+          "reload fires zero offer notices");
     Check(reloaded.TitleOffers() == kept.TitleOffers() &&
               reloaded.SystemSkillOffers() == kept.SystemSkillOffers(),
           "reload does not duplicate titles or skills");
@@ -2419,8 +2441,24 @@ void TestGrandfatherSaves()
     RunSave hexSaves(hexYes.Path);
     const RunLoad hexOld = hexSaves.Read();
     Hero hexKept = StartHero(data);
+    const std::vector<std::string> hexStart = hexKept.TakeNotices();
+    Check(hexStart.empty(), "the hexbound hero starts with no notices");
     Check(static_cast<bool>(hexOld) && hexKept.ImportCareer(hexOld.Run.Career, why),
           "the eligible hexbound career imports");
+    const std::vector<std::string> hexLoad = hexKept.TakeNotices();
+    const std::vector<std::string> expectedHex = {
+        "[System] Title earned: Hexer",
+        "[System] Your actions have been observed.",
+        "A spark that is fed long enough will answer.",
+        "Ascension available: Elementalist.",
+        "Something beyond the veil has noticed your hunger.",
+        "Ascension available: Warlock.",
+        "Your curses held, and your enemies fell while still bearing them.",
+        "Ascension available: Hexbound.",
+        "Several paths have opened. The choice is yours alone.",
+    };
+    Check(hexLoad == expectedHex,
+          "the first hexbound load announces the three open paths and nothing else");
     Check(HasId(hexKept.ChoiceIds(), "hexbound") &&
               SystemCount(hexKept.System(), SystemEventKind::Mark, "", "afflicted_win") == 0,
           "an eligible 0.1.8 mage keeps Hexbound without invented afflicted wins");
@@ -2444,16 +2482,24 @@ void TestGrandfatherSaves()
     Check(hexNow.Write(hexRun, why), "the migrated hexbound career writes");
     const RunLoad hexLoaded = hexNow.Read();
     Hero hexReloaded = StartHero(data);
+    const std::vector<std::string> hexReloadStart = hexReloaded.TakeNotices();
+    Check(hexReloadStart.empty(), "the hexbound reload hero starts with no notices");
     Check(static_cast<bool>(hexLoaded) && hexReloaded.ImportCareer(hexLoaded.Run.Career, why),
           "the migrated hexbound career reloads");
     Check(HasId(hexReloaded.ChoiceIds(), "hexbound") &&
               hexReloaded.System().Grandfathered.size() == 1 &&
               hexReloaded.System().Grandfathered[0] == "hexbound",
           "reload keeps the grandfathered Hexbound offer once");
-    const std::vector<std::string> hexFirst = hexReloaded.TakeNotices();
-    hexReloaded.NoteHabit(HabitNote{});
-    const std::vector<std::string> hexSecond = hexReloaded.TakeNotices();
-    Check(hexSecond.empty(), "reload does not announce the grandfathered Hexbound offer again");
+    const std::vector<std::string> hexReload = hexReloaded.TakeNotices();
+    bool hexReloadOffer = false;
+    for (const std::string& line : hexReload) {
+        if (line.find("Ascension available:") != std::string::npos ||
+            line.find("Path opened:") != std::string::npos ||
+            line.find("[System] Your actions have been observed.") != std::string::npos)
+            hexReloadOffer = true;
+    }
+    Check(!hexReloadOffer && hexReload.empty(),
+          "hexbound reload fires zero offer notices");
 }
 
 void TestSeededPaths()
@@ -2601,6 +2647,18 @@ void TestObserveReachable()
     FlushFight(mage, fight);
     Check(open.Accepted && SystemCount(mage.System(), SystemEventKind::Mark, "", "cast_low") == 0,
           "a hex cast above half health does not count as a low cast");
+    Battle ward(data, std::make_unique<AgilityRoundModel>());
+    ward.SetSeed(1);
+    Check(ward.Start("mage", 4, "bandit", why), "a low-health ward fight starts");
+    if (ward.Actor() == CombatantSide::Enemy && ward.Result() == BattleResult::Ongoing) {
+        ward.EnemyAct();
+        FlushFight(mage, ward);
+    }
+    ward.SetPlayerHp(ward.Player().MaxHp / 2);
+    const ActionResult aegis = ward.UseSkill("aegis");
+    FlushFight(mage, ward);
+    Check(aegis.Accepted && SystemCount(mage.System(), SystemEventKind::Mark, "", "cast_low") == 0,
+          "a ward raised at low health does not count as a low cast");
     for (i32 cast = 0; cast < 3; ++cast) {
         Battle low(data, std::make_unique<AgilityRoundModel>());
         low.SetSeed(1);
