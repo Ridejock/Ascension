@@ -51,6 +51,29 @@ std::string SharedTagKey(std::string_view tag)
     return key;
 }
 
+std::string SumIdKey(SystemEventKind kind, std::string_view id)
+{
+    std::string key = KindPrefix(kind);
+    key.append(".sum:");
+    key.append(id);
+    return key;
+}
+
+std::string SumTagKey(SystemEventKind kind, std::string_view tag)
+{
+    std::string key = KindPrefix(kind);
+    key.append(".sum.tag:");
+    key.append(tag);
+    return key;
+}
+
+std::string SharedSumTagKey(std::string_view tag)
+{
+    std::string key = "tag.sum:";
+    key.append(tag);
+    return key;
+}
+
 SystemCounter* FindCounter(SystemState& state, std::string_view key)
 {
     for (SystemCounter& counter : state.Counters) {
@@ -259,27 +282,38 @@ void Announce(SystemState& state, const Database& data, std::string_view classId
         state.NoticesSettled = false;
         return;
     }
-    std::vector<std::string> open;
-    for (const ClassDef* evolution : data.EvolutionsOf(classId)) {
-        if (evolution == nullptr || evolution->Offer != EvolutionOffer::Meld)
-            continue;
-        if (!EvolutionOffered(state, *evolution, level))
-            continue;
-        open.push_back(evolution->Id);
-    }
+    const std::vector<std::string> open = OfferedEvolutions(state, data, classId, level);
     if (state.NoticesSettled) {
-        state.NotedMelds = std::move(open);
+        state.NotedMelds = open;
         state.NoticesSettled = false;
         return;
     }
+    std::vector<std::string> fresh;
     for (const std::string& id : open) {
-        if (Listed(state.NotedMelds, id))
-            continue;
+        if (!Listed(state.NotedMelds, id))
+            fresh.push_back(id);
+    }
+    if (fresh.empty())
+        return;
+    const bool voiced = !rules.ObservedHeader.empty();
+    if (voiced)
+        PushNotice(state, rules.LogKeep, rules.ObservedHeader);
+    for (const std::string& id : fresh) {
         state.NotedMelds.push_back(id);
         const ClassDef* evolution = data.FindClass(id);
         const std::string name = evolution != nullptr ? evolution->Name : id;
-        PushNotice(state, rules.LogKeep, FillNotice(rules.MeldNotice, name));
+        if (evolution != nullptr) {
+            const std::string line = ObservedLine(state, *evolution, classId, level);
+            if (!line.empty())
+                PushNotice(state, rules.LogKeep, line);
+        }
+        if (voiced)
+            PushNotice(state, rules.LogKeep, FillNotice(rules.ObservedFooter, name));
+        else
+            PushNotice(state, rules.LogKeep, FillNotice(rules.MeldNotice, name));
     }
+    if (voiced && open.size() > 1 && !rules.ObservedMany.empty())
+        PushNotice(state, rules.LogKeep, rules.ObservedMany);
 }
 
 } // namespace
@@ -297,14 +331,22 @@ void DispatchSystem(SystemState& state, const Database& data, std::string_view c
         EvaluateSystem(state, data, classId, level);
         return;
     }
-    if (!event.Id.empty())
+    const i32 summed = event.Sum > 0 ? event.Sum : amount;
+    if (!event.Id.empty()) {
         AddCount(state, IdKey(event.Kind, event.Id), amount);
+        if (event.Kind == SystemEventKind::Mark)
+            AddCount(state, SumIdKey(event.Kind, event.Id), summed);
+    }
     for (const std::string& tag : event.Tags) {
         if (tag.empty())
             continue;
         AddCount(state, KindTagKey(event.Kind, tag), amount);
-        if (event.Kind == SystemEventKind::SkillUse || event.Kind == SystemEventKind::ItemUse)
+        if (event.Kind == SystemEventKind::Mark)
+            AddCount(state, SumTagKey(event.Kind, tag), summed);
+        if (event.Kind == SystemEventKind::SkillUse || event.Kind == SystemEventKind::ItemUse) {
             AddCount(state, SharedTagKey(tag), amount);
+            AddCount(state, SharedSumTagKey(tag), summed);
+        }
     }
     EvaluateSystem(state, data, classId, level);
 }
@@ -363,6 +405,18 @@ i32 SystemCount(const SystemState& state, SystemEventKind kind, std::string_view
     return 0;
 }
 
+i32 SystemSum(const SystemState& state, SystemEventKind kind, std::string_view id,
+              std::string_view tag)
+{
+    if (kind == SystemEventKind::LevelUp)
+        return ReadCount(state, "level");
+    if (!tag.empty())
+        return ReadCount(state, SumTagKey(kind, tag));
+    if (!id.empty())
+        return ReadCount(state, SumIdKey(kind, id));
+    return 0;
+}
+
 i32 SystemTagCount(const SystemState& state, std::string_view tag)
 {
     return ReadCount(state, SharedTagKey(tag));
@@ -414,6 +468,36 @@ bool EvolutionOffered(const SystemState& state, const ClassDef& evolution, i32 l
     if (evolution.Offer == EvolutionOffer::Guaranteed)
         return true;
     return DeedHolds(state, evolution.EvolvesFrom, level, evolution.Meld);
+}
+
+std::string ObservedLine(const SystemState& state, const ClassDef& evolution,
+                         std::string_view classId, i32 level)
+{
+    if (evolution.Offer == EvolutionOffer::Meld)
+        return evolution.Observed;
+    if (evolution.HasObserve && DeedHolds(state, classId, level, evolution.Observe) &&
+        !evolution.Observed.empty())
+        return evolution.Observed;
+    if (!evolution.ObservedFallback.empty())
+        return evolution.ObservedFallback;
+    return evolution.Observed;
+}
+
+std::vector<std::string> OfferedEvolutions(const SystemState& state, const Database& data,
+                                           std::string_view classId, i32 level)
+{
+    std::vector<std::string> guaranteed;
+    std::vector<std::string> melded;
+    for (const ClassDef* evolution : data.EvolutionsOf(classId)) {
+        if (evolution == nullptr || !EvolutionOffered(state, *evolution, level))
+            continue;
+        if (evolution->Offer == EvolutionOffer::Meld)
+            melded.push_back(evolution->Id);
+        else
+            guaranteed.push_back(evolution->Id);
+    }
+    guaranteed.insert(guaranteed.end(), melded.begin(), melded.end());
+    return guaranteed;
 }
 
 i32 TitleSlotCount(const Database& data, std::string_view classId)
@@ -558,9 +642,15 @@ void NoteHabit(SystemState& state, const Database& data, std::string_view classI
     event.Kind = SystemEventKind::Mark;
     event.Amount = 1;
     if (note.Kind == kHabitDealt) {
-        if (note.Amount < rules.HeavyAt)
-            return;
-        event.Tags.push_back(rules.TagFor(kHabitHeavy));
+        event.Id = note.Id;
+        event.Amount = 1;
+        event.Sum = note.Amount;
+        // Skill tags ride the heavy mark, so a crush deed can name a landed heavy
+        // crush without counting a light crush hit.
+        if (note.Amount >= rules.HeavyAt) {
+            event.Tags = note.Tags;
+            AddTag(event.Tags, rules.TagFor(kHabitHeavy));
+        }
         DispatchSystem(state, data, classId, level, event);
         return;
     }
@@ -568,18 +658,21 @@ void NoteHabit(SystemState& state, const Database& data, std::string_view classI
         if (note.Id.empty() || SystemCount(state, SystemEventKind::Mark, note.Id, "") > 0)
             return;
         event.Id = note.Id;
+        event.Sum = 1;
         event.Tags.push_back(rules.TagFor(kHabitRegion));
         DispatchSystem(state, data, classId, level, event);
         return;
     }
     if (note.Kind == kHabitGold) {
         event.Amount = note.Amount;
+        event.Sum = note.Amount;
         event.Tags.push_back(rules.TagFor(kHabitGold));
         DispatchSystem(state, data, classId, level, event);
         return;
     }
     event.Id = note.Id;
     event.Tags = note.Tags;
+    event.Sum = note.Amount;
     AddTag(event.Tags, rules.TagFor(note.Kind));
     DispatchSystem(state, data, classId, level, event);
 }

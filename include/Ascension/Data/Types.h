@@ -307,6 +307,9 @@ struct DeedDef {
     i32 AtLeast = 1;
     // Title counts. Worn means the title is equipped. Otherwise it is owned.
     bool Worn = false;
+    // When set, AtLeast is compared with the sum of Amount, not the event count.
+    // Older files omit this and keep counting events.
+    bool Sum = false;
     std::vector<DeedDef> Parts;
 };
 
@@ -323,6 +326,10 @@ inline constexpr std::string_view kHabitGold = "gold";
 inline constexpr std::string_view kHabitStep = "step";
 inline constexpr std::string_view kHabitRegion = "region";
 inline constexpr std::string_view kHabitHeavy = "heavy";
+inline constexpr std::string_view kHabitFinisher = "finisher";
+inline constexpr std::string_view kHabitDefensiveWin = "defensive_win";
+inline constexpr std::string_view kHabitAfflictedWin = "afflicted_win";
+inline constexpr std::string_view kHabitAggressiveWin = "aggressive_win";
 
 // One observed habit. Kind is one of the ids above. Id is a skill, item, status, or
 // map when the fact has one. Amount is the damage, the gold, or 1. Tags are the
@@ -395,6 +402,9 @@ struct SystemRules {
     std::string TitleNotice = "[System] Title earned: {name}";
     std::string SkillNotice = "[System] Skill unlocked: {name}";
     std::string MeldNotice = "[System] Path opened: {name}";
+    std::string ObservedHeader = "[System] Your actions have been observed.";
+    std::string ObservedFooter = "Ascension available: {name}.";
+    std::string ObservedMany = "Several paths have opened. The choice is yours alone.";
     std::string LogLabel = "SYSTEM";
     std::string LogEmpty = "The System has written nothing.";
     i32 LogKeep = 32;
@@ -469,6 +479,13 @@ struct ClassDef {
     std::string Rarity;
     EvolutionOffer Offer = EvolutionOffer::Guaranteed;
     DeedDef Meld;
+    // Observation line shown when this path is offered. A meld uses this once its
+    // deed is met. A guaranteed path uses Observed when Observe holds, otherwise
+    // ObservedFallback. Empty means the path adds no observation line.
+    std::string Observed;
+    std::string ObservedFallback;
+    DeedDef Observe;
+    bool HasObserve = false;
     std::vector<SystemSkillRule> SystemSkills;
 
     [[nodiscard]] bool IsEvolution() const { return !EvolvesFrom.empty(); }

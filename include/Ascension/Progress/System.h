@@ -20,6 +20,8 @@ struct SystemEvent {
     // Kills, skill uses, and item uses add this many. A level-up stores Amount as the
     // level reached, and a later level replaces a lower one instead of adding.
     i32 Amount = 1;
+    // Mark events add this to the amount counters. 0 means use Amount.
+    i32 Sum = 0;
 };
 
 // One running total. Key is the deed key: kill:<id>, kill.tag:<tag>, skill:<id>,
@@ -134,10 +136,29 @@ struct TitleFact {
         return "kill";
     };
     i32 have = 0;
+    const bool summed = deed.Sum;
+    auto keyOf = [&](std::string_view stem, std::string_view id, std::string_view tag) {
+        std::string key;
+        if (summed) {
+            key = std::string(stem);
+            key += ".sum";
+        } else {
+            key = std::string(stem);
+        }
+        if (!tag.empty()) {
+            key += ".tag:";
+            key += tag;
+        } else {
+            key += ":";
+            key += id;
+        }
+        return key;
+    };
     if (deed.On == DeedOn::Level) {
         have = read("level");
     } else if (deed.On == DeedOn::Tag) {
-        have = read(std::string("tag:") + std::string(deed.Tag));
+        have = summed ? read(std::string("tag.sum:") + std::string(deed.Tag))
+                      : read(std::string("tag:") + std::string(deed.Tag));
     } else {
         SystemEventKind kind = SystemEventKind::Kill;
         if (deed.On == DeedOn::Skill)
@@ -148,11 +169,11 @@ struct TitleFact {
             kind = SystemEventKind::Mark;
         const std::string stem = prefix(kind);
         if (!deed.Tag.empty())
-            have = read(stem + ".tag:" + deed.Tag);
+            have = read(keyOf(stem, {}, deed.Tag));
         else
-            have = read(stem + ":" + deed.Id);
+            have = read(keyOf(stem, deed.Id, {}));
         if (!deed.Tag.empty() && !deed.Id.empty()) {
-            const i32 byId = read(stem + ":" + deed.Id);
+            const i32 byId = read(keyOf(stem, deed.Id, {}));
             if (byId < have)
                 have = byId;
         }
@@ -193,6 +214,10 @@ void EvaluateSystem(SystemState& state, const Database& data, std::string_view c
 // passes an empty id. Level passes both empty. The shared tag total is SystemTagCount.
 [[nodiscard]] i32 SystemCount(const SystemState& state, SystemEventKind kind, std::string_view id,
                               std::string_view tag);
+// The summed Amount for that same key. A missing sum is zero. Old files that never
+// wrote a sum still load, and a sum deed then reads zero until a new event arrives.
+[[nodiscard]] i32 SystemSum(const SystemState& state, SystemEventKind kind, std::string_view id,
+                            std::string_view tag);
 
 // Skill and item events share this total, under tag:<tag>. Kill tags do not add to it.
 [[nodiscard]] i32 SystemTagCount(const SystemState& state, std::string_view tag);
@@ -211,6 +236,17 @@ void EvaluateSystem(SystemState& state, const Database& data, std::string_view c
 // or a meld whose deed the ledger has met.
 [[nodiscard]] bool EvolutionOffered(const SystemState& state, const ClassDef& evolution,
                                     i32 level);
+
+// The observation line for one offered path. A meld uses Observed. A guaranteed path
+// uses Observed when its observe deed holds, otherwise ObservedFallback. Empty when
+// the path has no line.
+[[nodiscard]] std::string ObservedLine(const SystemState& state, const ClassDef& evolution,
+                                       std::string_view classId, i32 level);
+
+// Guaranteed paths of `classId` first, then earned melds, each group in file order.
+[[nodiscard]] std::vector<std::string> OfferedEvolutions(const SystemState& state,
+                                                         const Database& data,
+                                                         std::string_view classId, i32 level);
 
 // How many titles `classId` can wear. That is its rarity's titleSlots. An evolution
 // with no rarity uses the parent's rarity, the same way free points do. A missing

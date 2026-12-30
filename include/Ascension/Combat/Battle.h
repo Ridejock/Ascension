@@ -433,7 +433,7 @@ private:
     void CollectGranted(bool hero, std::string_view enemyId,
                         std::vector<const SkillDef*>& out) const;
     void ApplyAlways(CombatantState& who, bool hero) const;
-    void RunTrigger(CombatantState& who, EffectTrigger trigger) const;
+    void RunTrigger(CombatantState& who, EffectTrigger trigger);
     void ArmSummon(i32 index, std::string& note);
     void EnterPhase(i32 index, std::string& note);
     [[nodiscard]] i32 RankedPower(const SkillDef& skill, i32 base) const;
@@ -447,10 +447,11 @@ private:
     void GrantMana(CombatantState& who, i32 amount) const;
     void RememberHabit(std::string_view kind, std::string id, i32 amount,
                        const std::vector<std::string>& tags);
+    void NoteVictoryHabits();
     [[nodiscard]] bool SpendsMana(const SkillDef& skill) const;
     [[nodiscard]] bool CanPay(const CombatantState& who, const SkillDef& skill) const;
     // ApplyStatus unless a status `who` has up resists it. False when it was resisted.
-    bool Afflict(CombatantState& who, const StatusDef& status) const;
+    bool Afflict(CombatantState& who, const StatusDef& status);
 
     const Database* m_Data = nullptr;
     std::unique_ptr<TurnModel> m_Turns;
@@ -485,6 +486,10 @@ private:
     BattleResult m_Result = BattleResult::Ongoing;
     i32 m_PlayerHurt = 0;
     std::vector<HabitNote> m_Habits;
+    i32 m_Prevented = 0;
+    bool m_HeavyFight = false;
+    bool m_AfflictedFight = false;
+    bool m_VictoryNoted = false;
     // The skill that raised the player's guard, kept until that guard is spent.
     std::string m_GuardSkill;
     std::vector<std::string> m_GuardTags;

@@ -3,6 +3,9 @@
     "title": "[System] Title earned: {name}",
     "skill": "[System] Skill unlocked: {name}",
     "meld": "[System] Path opened: {name}",
+    "observed": "[System] Your actions have been observed.",
+    "evolution": "Ascension available: {name}.",
+    "paths": "Several paths have opened. The choice is yours alone.",
     "log": "SYSTEM",
     "empty": "The System has written nothing.",
     "logKeep": 32,
@@ -18,7 +21,11 @@
       "clutch": "clutch",
       "gold": "gold",
       "step": "step",
-      "region": "region"
+      "region": "region",
+      "finisher": "finisher",
+      "defensive_win": "defensive_win",
+      "afflicted_win": "afflicted_win",
+      "aggressive_win": "aggressive_win"
     }
   },
   "sheet": {
@@ -82,26 +89,26 @@
       "id": "crusher",
       "name": "Crusher",
       "description": "The System counted the heavy hits. Strength +1.",
-      "deed": { "on": "skill", "tag": "crush", "atLeast": 6 },
+      "deed": {
+        "any": [
+          { "on": "mark", "id": "heavy_blow", "atLeast": 6 },
+          { "on": "mark", "id": "cleave", "atLeast": 6 }
+        ]
+      },
       "bonus": { "stat": "strength", "amount": 1 }
     },
     {
       "id": "warden",
       "name": "Warden",
       "description": "The System counted a guard that held. Defense +1.",
-      "deed": {
-        "any": [
-          { "on": "skill", "tag": "defense", "atLeast": 5 },
-          { "on": "mark", "tag": "blocked", "atLeast": 3 }
-        ]
-      },
+      "deed": { "on": "mark", "tag": "blocked", "atLeast": 3 },
       "bonus": { "stat": "defense", "amount": 1 }
     },
     {
       "id": "mender",
       "name": "Mender",
       "description": "The System counted the mending. Will +1.",
-      "deed": { "on": "tag", "tag": "heal", "atLeast": 6 },
+      "deed": { "on": "mark", "tag": "healed", "atLeast": 6 },
       "bonus": { "stat": "will", "amount": 1 }
     },
     {

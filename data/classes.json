@@ -28,12 +28,12 @@
         {
           "id": "field_mend",
           "skill": "prayer",
-          "deed": { "on": "tag", "tag": "heal", "atLeast": 4 }
+          "deed": { "on": "mark", "tag": "healed", "atLeast": 4 }
         },
         {
           "id": "wide_swing",
           "skill": "cleave",
-          "deed": { "on": "skill", "tag": "crush", "atLeast": 4 }
+          "deed": { "on": "mark", "id": "heavy_blow", "atLeast": 4 }
         }
       ]
     },
@@ -44,6 +44,14 @@
       "evolvesFrom": "fighter",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "You met strength with greater strength. Your fury left your foes no answer.",
+      "observedFallback": "There is a heat in you that has not yet been spent.",
+      "observe": {
+        "any": [
+          { "on": "mark", "tag": "heavy", "sum": true, "atLeast": 48 },
+          { "on": "mark", "tag": "aggressive_win", "atLeast": 2 }
+        ]
+      },
       "rarity": "uncommon",
       "bonus": {
         "strength": 4,
@@ -69,6 +77,14 @@
       "evolvesFrom": "fighter",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "Blows meant to break you found nothing to break. You won by refusing to fall.",
+      "observedFallback": "You have learned where to stand. Others may one day stand behind you.",
+      "observe": {
+        "any": [
+          { "on": "mark", "tag": "blocked", "sum": true, "atLeast": 24 },
+          { "on": "mark", "tag": "defensive_win", "atLeast": 2 }
+        ]
+      },
       "rarity": "uncommon",
       "bonus": {
         "defense": 5,
@@ -95,8 +111,20 @@
       "evolvesFrom": "fighter",
       "evolveLevel": 5,
       "offer": "meld",
+      "observed": "Where others sought victory through strength alone, you endured. You restored what was lost and held your ground.",
       "rarity": "rare",
-      "meld": { "on": "tag", "tag": "heal", "atLeast": 8 },
+      "meld": {
+        "all": [
+          { "on": "mark", "tag": "healed", "sum": true, "atLeast": 40 },
+          {
+            "any": [
+              { "on": "mark", "tag": "defensive_win", "atLeast": 2 },
+              { "on": "mark", "tag": "clutch", "atLeast": 1 },
+              { "on": "mark", "tag": "untouched", "atLeast": 2 }
+            ]
+          }
+        ]
+      },
       "bonus": { "will": 3, "defense": 3, "stamina": 2 },
       "growth": {
         "stamina": 3,
@@ -114,8 +142,14 @@
       "evolvesFrom": "fighter",
       "evolveLevel": 5,
       "offer": "meld",
+      "observed": "Your heaviest blows landed true, and they ended what they began.",
       "rarity": "rare",
-      "meld": { "on": "skill", "tag": "crush", "atLeast": 8 },
+      "meld": {
+        "all": [
+          { "on": "mark", "tag": "crush", "atLeast": 4 },
+          { "on": "mark", "tag": "finisher", "atLeast": 2 }
+        ]
+      },
       "bonus": { "strength": 1, "stamina": 2 },
       "growth": {
         "strength": 2,
@@ -157,6 +191,9 @@
       "evolvesFrom": "mage",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "Your fire found its mark again and again. The flame has begun to know your voice.",
+      "observedFallback": "A spark that is fed long enough will answer.",
+      "observe": { "on": "mark", "id": "ember", "atLeast": 4 },
       "rarity": "uncommon",
       "bonus": {
         "intellect": 2,
@@ -184,6 +221,14 @@
       "evolvesFrom": "mage",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "You took power where it was offered and did not flinch at the price.",
+      "observedFallback": "Something beyond the veil has noticed your hunger.",
+      "observe": {
+        "any": [
+          { "on": "mark", "id": "wither", "atLeast": 3 },
+          { "on": "mark", "id": "pact", "atLeast": 3 }
+        ]
+      },
       "rarity": "uncommon",
       "bonus": {
         "will": 2,
@@ -212,8 +257,14 @@
       "evolvesFrom": "mage",
       "evolveLevel": 5,
       "offer": "meld",
+      "observed": "Your curses held, and your enemies fell while still bearing them.",
       "rarity": "rare",
-      "meld": { "on": "mark", "id": "hexed", "atLeast": 8 },
+      "meld": {
+        "all": [
+          { "on": "mark", "id": "hexed", "atLeast": 6 },
+          { "on": "mark", "tag": "afflicted_win", "atLeast": 2 }
+        ]
+      },
       "bonus": { "intellect": 3, "will": 3, "stamina": 2 },
       "growth": {
         "stamina": 2,
@@ -257,6 +308,9 @@
       "evolvesFrom": "rogue",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "You found the openings others missed, and the wounds you opened did not close.",
+      "observedFallback": "Patience and a blade are a dangerous pairing.",
+      "observe": { "on": "mark", "id": "ambush", "atLeast": 3 },
       "rarity": "uncommon",
       "bonus": {
         "agility": 3,
@@ -282,6 +336,9 @@
       "evolvesFrom": "rogue",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "You chose your quarry, marked it, and it did not escape you.",
+      "observedFallback": "Your eyes reach farther than your blade.",
+      "observe": { "on": "mark", "id": "mark", "atLeast": 3 },
       "rarity": "uncommon",
       "bonus": {
         "agility": 2,
@@ -336,6 +393,9 @@
       "evolvesFrom": "cleric",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "Between the blows, you mended what was broken. Each time the fight would have kept you down, you rose.",
+      "observedFallback": "Your prayers have begun to carry weight.",
+      "observe": { "on": "mark", "tag": "healed", "sum": true, "atLeast": 30 },
       "rarity": "uncommon",
       "bonus": {
         "will": 2,
@@ -363,6 +423,14 @@
       "evolvesFrom": "cleric",
       "evolveLevel": 5,
       "offer": "guaranteed",
+      "observed": "You raised your guard and struck back through it. Faith, for you, has an edge.",
+      "observedFallback": "You keep watch even when the line holds.",
+      "observe": {
+        "all": [
+          { "on": "mark", "tag": "blocked", "sum": true, "atLeast": 16 },
+          { "on": "mark", "id": "smite", "atLeast": 3 }
+        ]
+      },
       "rarity": "uncommon",
       "bonus": {
         "defense": 4,

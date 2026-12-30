@@ -248,8 +248,7 @@ void TestEvolutionOffers()
     const ClassDef* oathbound = data.FindClass("oathbound");
     Check(berserker != nullptr && berserker->Offer == EvolutionOffer::Guaranteed &&
               oathbound != nullptr && oathbound->Offer == EvolutionOffer::Meld &&
-              oathbound->Meld.On == DeedOn::Tag && oathbound->Meld.Tag == "heal" &&
-              oathbound->Meld.AtLeast == 8,
+              oathbound->Meld.Op == DeedOp::All,
           "berserker is the guaranteed track and oathbound is the heal meld");
 
     Hero hero = StartHero(data);
@@ -260,17 +259,25 @@ void TestEvolutionOffers()
     Check(hero.Level() == 5 && plain.size() == 2 && plain[0] == "berserker" &&
               plain[1] == "guardian",
           "with no healing, only the guaranteed paths are offered");
+    HabitNote mend;
+    mend.Kind = std::string(kHabitHealed);
+    mend.Id = "second_wind";
+    mend.Amount = 10;
+    mend.Tags = {"heal"};
     for (i32 n = 0; n < 4; ++n)
-        hero.NoteUse("second_wind");
+        hero.NoteHabit(mend);
     Check(hero.SystemSkillPending() && hero.SystemSkillOffers().size() == 1 &&
               hero.SystemSkillOffers()[0] == "field_mend",
           "four heals offer the fighter's system skill");
-    Check(hero.ChoiceIds().size() == 2, "four heals are short of the class meld");
-    for (i32 n = 0; n < 4; ++n)
-        hero.NoteUse("second_wind");
+    Check(hero.ChoiceIds().size() == 2, "forty restored HP is still short of a defensive win");
+    HabitNote held;
+    held.Kind = std::string(kHabitDefensiveWin);
+    held.Amount = 1;
+    hero.NoteHabit(held);
+    hero.NoteHabit(held);
     const std::vector<std::string> melded = hero.ChoiceIds();
     Check(melded.size() == 3 && melded[0] == "berserker" && melded[2] == "oathbound",
-          "eight heals add Oathbound and keep Berserker");
+          "healed HP and defensive wins add Oathbound and keep Berserker");
     std::string why;
     Check(hero.AcceptSystemSkill("field_mend", why), "the system skill can be taken");
     const std::vector<std::string> granted = hero.GrantedSkillIds();
@@ -375,15 +382,19 @@ void TestCrushSkill()
     Check(SystemCount(hero.System(), SystemEventKind::SkillUse, "", "crush") == 0 &&
               hero.SystemSkillOffers().empty(),
           "strike does not feed the crush skill deed");
+    HabitNote blow;
+    blow.Kind = std::string(kHabitDealt);
+    blow.Id = "heavy_blow";
+    blow.Amount = 18;
+    blow.Tags = {"crush"};
     for (i32 n = 0; n < 3; ++n)
-        hero.NoteUse("heavy_blow");
-    Check(hero.SystemSkillOffers().empty(), "three heavy blows are short of the skill offer");
-    hero.NoteUse("heavy_blow");
+        hero.NoteHabit(blow);
+    Check(hero.SystemSkillOffers().empty(), "three landed heavy blows are short of the skill offer");
+    hero.NoteHabit(blow);
     Check(hero.SystemSkillOffers().size() == 1 && hero.SystemSkillOffers()[0] == "wide_swing",
-          "the fourth heavy blow offers Cleave");
-    Check(SystemCount(hero.System(), SystemEventKind::SkillUse, "", "crush") == 4 &&
-              SystemTagCount(hero.System(), "crush") == 4,
-          "the skill tag and the shared tag both recorded the swings");
+          "the fourth landed heavy blow offers Cleave");
+    Check(SystemCount(hero.System(), SystemEventKind::Mark, "heavy_blow", "") == 4,
+          "landed heavy blows are counted on the skill id");
 
     SystemState items;
     SystemEvent drink;
@@ -400,9 +411,14 @@ void TestCrushSkill()
     Check(hero.AcceptSystemSkill("wide_swing", why), "wide swing can be taken");
     Check(hero.GrantedSkillIds().size() == 1 && hero.GrantedSkillIds()[0] == "cleave",
           "the offer grants cleave");
-    hero.NoteUse("cleave");
-    Check(SystemCount(hero.System(), SystemEventKind::SkillUse, "", "crush") == 5,
-          "cleave keeps feeding the crush count");
+    HabitNote sweep;
+    sweep.Kind = std::string(kHabitDealt);
+    sweep.Id = "cleave";
+    sweep.Amount = 12;
+    sweep.Tags = {"crush"};
+    hero.NoteHabit(sweep);
+    Check(SystemCount(hero.System(), SystemEventKind::Mark, "cleave", "") == 1,
+          "a landed cleave is counted on its own id");
 
     Hero beasts = StartHero(data);
     beasts.NoteKill("wolf");
@@ -430,7 +446,7 @@ void TestDeedRecovery()
     host.ExportCareer(career);
     career.System = {};
     SystemCounter crush;
-    crush.Key = "skill.tag:crush";
+    crush.Key = "mark:heavy_blow";
     crush.Count = 4;
     career.System.Counters.push_back(crush);
     SystemCounter beasts;
@@ -474,15 +490,14 @@ void TestReaver()
     Check(fighter->SystemSkills.size() == 2 && fighter->SystemSkills[0].Id == "field_mend" &&
               fighter->SystemSkills[1].Id == "wide_swing" &&
               fighter->SystemSkills[1].Skill == "cleave" &&
-              fighter->SystemSkills[1].Deed.On == DeedOn::Skill &&
-              fighter->SystemSkills[1].Deed.Tag == "crush" &&
+              fighter->SystemSkills[1].Deed.On == DeedOn::Mark &&
+              fighter->SystemSkills[1].Deed.Id == "heavy_blow" &&
               fighter->SystemSkills[1].Deed.AtLeast == 4,
           "wide swing is a crush skill deed beside the heal deed");
-    Check(reaver->Offer == EvolutionOffer::Meld && reaver->Meld.On == DeedOn::Skill &&
-              reaver->Meld.Tag == "crush" && reaver->Meld.AtLeast == 8 && reaver->Rarity == "rare" &&
-              oathbound->Meld.On == DeedOn::Tag && oathbound->Meld.Tag == "heal" &&
-              oathbound->Meld.AtLeast == 8 && berserker->Offer == EvolutionOffer::Guaranteed,
-          "reaver counts crush skill uses, and oathbound still counts the shared heal tag");
+    Check(reaver->Offer == EvolutionOffer::Meld && reaver->Meld.Op == DeedOp::All &&
+              reaver->Rarity == "rare" && oathbound->Meld.Op == DeedOp::All &&
+              berserker->Offer == EvolutionOffer::Guaranteed,
+          "reaver and oathbound are compound melds, and berserker stays guaranteed");
     Check(reaver->Skills.size() == 1 && reaver->Skills[0].Id == "cleave" &&
               reaver->Passives.size() == 1 && reaver->Passives[0].Id == "heft" &&
               berserker->Passives.size() == 1 && berserker->Passives[0].Id == "bloodlust" &&
@@ -511,24 +526,38 @@ void TestReaver()
     const std::vector<std::string> closed = plain.ChoiceIds();
     Check(closed.size() == 2 && closed[0] == "berserker" && closed[1] == "guardian",
           "with no crush swings, reaver stays closed and the guaranteed paths remain");
+    HabitNote strike;
+    strike.Kind = std::string(kHabitDealt);
+    strike.Id = "strike";
+    strike.Amount = 18;
     for (i32 n = 0; n < 8; ++n)
-        plain.NoteUse("strike");
+        plain.NoteHabit(strike);
     Check(plain.ChoiceIds().size() == 2 && plain.SystemSkillOffers().empty(),
-          "eight strikes do not open the crush path");
+          "eight landed strikes do not open the crush path");
 
     Hero crushed = StartHero(data);
     crushed.GrantXp(60);
+    HabitNote blow;
+    blow.Kind = std::string(kHabitDealt);
+    blow.Id = "heavy_blow";
+    blow.Amount = 18;
+    blow.Tags = {"crush"};
+    HabitNote finish;
+    finish.Kind = std::string(kHabitFinisher);
+    finish.Id = "heavy_blow";
+    finish.Amount = 1;
+    finish.Tags = {"crush"};
     for (i32 n = 0; n < 4; ++n)
-        crushed.NoteUse("heavy_blow");
+        crushed.NoteHabit(blow);
     Check(crushed.SystemSkillOffers().size() == 1 && crushed.SystemSkillOffers()[0] == "wide_swing" &&
               crushed.ChoiceIds().size() == 2,
-          "four heavy blows offer cleave and are short of the class meld");
-    for (i32 n = 0; n < 4; ++n)
-        crushed.NoteUse("heavy_blow");
+          "four landed heavy blows offer cleave and are short of the class meld");
+    crushed.NoteHabit(finish);
+    crushed.NoteHabit(finish);
     const std::vector<std::string> opened = crushed.ChoiceIds();
     Check(opened.size() == 3 && opened[0] == "berserker" && opened[1] == "guardian" &&
               opened[2] == "reaver",
-          "eight crush swings add reaver and leave oathbound closed");
+          "heavy crush hits and finishers add reaver and leave oathbound closed");
     std::string why;
     Check(crushed.AcceptSystemSkill("wide_swing", why) && crushed.GrantedSkillIds().size() == 1 &&
               crushed.GrantedSkillIds()[0] == "cleave",
@@ -539,17 +568,29 @@ void TestReaver()
 
     Hero escape = StartHero(data);
     escape.GrantXp(60);
-    for (i32 n = 0; n < 8; ++n)
-        escape.NoteUse("heavy_blow");
+    for (i32 n = 0; n < 4; ++n)
+        escape.NoteHabit(blow);
+    escape.NoteHabit(finish);
+    escape.NoteHabit(finish);
     Check(escape.Choose("berserker", why) && escape.ClassId() == "berserker",
           "berserker can still be taken after reaver opened");
 
     Hero both = StartHero(data);
     both.GrantXp(60);
-    for (i32 n = 0; n < 8; ++n) {
-        both.NoteUse("second_wind");
-        both.NoteUse("heavy_blow");
+    HabitNote mend;
+    mend.Kind = std::string(kHabitHealed);
+    mend.Amount = 10;
+    HabitNote held;
+    held.Kind = std::string(kHabitDefensiveWin);
+    held.Amount = 1;
+    for (i32 n = 0; n < 4; ++n) {
+        both.NoteHabit(mend);
+        both.NoteHabit(blow);
     }
+    both.NoteHabit(held);
+    both.NoteHabit(held);
+    both.NoteHabit(finish);
+    both.NoteHabit(finish);
     const std::vector<std::string> paths = both.ChoiceIds();
     Check(paths.size() == 4 && paths[0] == "berserker" && paths[1] == "guardian" &&
               paths[2] == "oathbound" && paths[3] == "reaver",
@@ -634,9 +675,17 @@ void TestReaver()
     old.ExportCareer(career);
     career.System = {};
     SystemCounter crush;
-    crush.Key = "skill.tag:crush";
-    crush.Count = 8;
+    crush.Key = "mark.tag:crush";
+    crush.Count = 4;
     career.System.Counters.push_back(crush);
+    SystemCounter ends;
+    ends.Key = "mark.tag:finisher";
+    ends.Count = 2;
+    career.System.Counters.push_back(ends);
+    SystemCounter blows;
+    blows.Key = "mark:heavy_blow";
+    blows.Count = 4;
+    career.System.Counters.push_back(blows);
     career.System.FreeFloor = old.Level();
     TempDir dir("ascension-system-reaver");
     RunSave saves(dir.Path);
@@ -665,6 +714,21 @@ void NoteHexed(Hero& hero, i32 count)
         hero.NoteHabit(curse);
 }
 
+void NoteAfflictedWins(Hero& hero, i32 count)
+{
+    HabitNote win;
+    win.Kind = std::string(kHabitAfflictedWin);
+    win.Amount = 1;
+    for (i32 n = 0; n < count; ++n)
+        hero.NoteHabit(win);
+}
+
+void QualifyHexbound(Hero& hero)
+{
+    NoteHexed(hero, 6);
+    NoteAfflictedWins(hero, 2);
+}
+
 bool SpendPool(Hero& hero, std::string_view statId, std::string& error)
 {
     bool spent = true;
@@ -687,11 +751,10 @@ void TestHexbound()
     if (mage == nullptr || elementalist == nullptr || warlock == nullptr || hexbound == nullptr)
         return;
     Check(hexbound->Offer == EvolutionOffer::Meld && hexbound->EvolvesFrom == "mage" &&
-              hexbound->EvolveLevel == 5 && hexbound->Meld.On == DeedOn::Mark &&
-              hexbound->Meld.Id == "hexed" && hexbound->Meld.AtLeast == 8 &&
+              hexbound->EvolveLevel == 5 && hexbound->Meld.Op == DeedOp::All &&
               hexbound->Rarity == "rare" && elementalist->Offer == EvolutionOffer::Guaranteed &&
               warlock->Offer == EvolutionOffer::Guaranteed,
-          "hexbound counts eight hexed marks, and the mage tracks stay guaranteed");
+          "hexbound is a compound meld, and the mage tracks stay guaranteed");
     Check(hexbound->Bonus.Intellect == 3 && hexbound->Bonus.Will == 3 && hexbound->Bonus.Stamina == 2 &&
               hexbound->Skills.size() == 1 && hexbound->Skills[0].Id == "malison" &&
               hexbound->Passives.size() == 1 && hexbound->Passives[0].Id == "hexcraft",
@@ -727,8 +790,9 @@ void TestHexbound()
     Check(plain.ChoiceIds().size() == 2 &&
               SystemCount(plain.System(), SystemEventKind::Mark, "hexed", "") == 0,
           "eight hex casts that never land do not open hexbound");
-    NoteHexed(plain, 7);
-    Check(plain.ChoiceIds().size() == 2, "seven hexed marks are short of the class meld");
+    NoteHexed(plain, 5);
+    NoteAfflictedWins(plain, 2);
+    Check(plain.ChoiceIds().size() == 2, "five hexed marks are short of the class meld");
     HabitNote marked;
     marked.Kind = std::string(kHabitStatus);
     marked.Id = "marked";
@@ -740,11 +804,11 @@ void TestHexbound()
     Hero cursed = StartHero(data);
     Check(cursed.AdoptStarter("mage", why), "a second mage starts");
     cursed.GrantXp(60);
-    NoteHexed(cursed, 8);
+    QualifyHexbound(cursed);
     const std::vector<std::string> opened = cursed.ChoiceIds();
     Check(opened.size() == 3 && opened[0] == "elementalist" && opened[1] == "warlock" &&
               opened[2] == "hexbound",
-          "eight hexed marks add hexbound beside the guaranteed mage paths");
+          "landed curses and afflicted wins add hexbound beside the guaranteed mage paths");
     Check(NoticeNames(cursed.TakeNotices(), "Hexbound"), "the System names the meld");
     Check(cursed.Choose("elementalist", why) && cursed.ClassId() == "elementalist",
           "elementalist can still be taken after hexbound opened");
@@ -752,14 +816,14 @@ void TestHexbound()
     Hero escape = StartHero(data);
     Check(escape.AdoptStarter("mage", why), "a third mage starts");
     escape.GrantXp(60);
-    NoteHexed(escape, 8);
+    QualifyHexbound(escape);
     Check(escape.Choose("warlock", why) && escape.ClassId() == "warlock",
           "warlock can still be taken after hexbound opened");
 
     Hero taken = StartHero(data);
     Check(taken.AdoptStarter("mage", why), "a fourth mage starts");
     taken.GrantXp(60);
-    NoteHexed(taken, 8);
+    QualifyHexbound(taken);
     const StatBlock before = taken.Attributes();
     Check(taken.Choose("hexbound", why) && taken.ClassId() == "hexbound" &&
               taken.ChoiceIds().empty(),
@@ -822,7 +886,7 @@ void TestHexbound()
     Check(again.ClassId() == "hexbound" && again.Level() == 5 &&
               again.Attributes().Intellect == after.Intellect &&
               again.Attributes().Will == after.Will && again.Attributes().Stamina == after.Stamina &&
-              SystemCount(again.System(), SystemEventKind::Mark, "hexed", "") == 8 &&
+              SystemCount(again.System(), SystemEventKind::Mark, "hexed", "") == 6 &&
               again.TitleSlots() == 3,
           "class, stats, hexed marks, and rare slots survive save and load");
     bool loadedMalison = false;
@@ -835,7 +899,7 @@ void TestHexbound()
     Hero pending = StartHero(data);
     Check(pending.AdoptStarter("mage", why), "a mage waiting on the choice starts");
     pending.GrantXp(60);
-    NoteHexed(pending, 8);
+    QualifyHexbound(pending);
     CareerRecord waiting;
     pending.ExportCareer(waiting);
     TempDir openDir("ascension-system-hexbound-open");
@@ -858,11 +922,11 @@ void TestHexbound()
     reset.NoteUse("hex");
     reset.NoteUse("hex");
     reset.NoteUse("hex");
-    NoteHexed(reset, 8);
+    QualifyHexbound(reset);
     Check(reset.UsesOf("hex") == 3 && reset.ChoiceIds().size() == 3, "the meld is open before a reset");
     Check(reset.ResetBuild(why) && reset.UsesOf("hex") == 0 && reset.ChoosingStarter() &&
               reset.Level() == 5 &&
-              SystemCount(reset.System(), SystemEventKind::Mark, "hexed", "") == 8,
+              SystemCount(reset.System(), SystemEventKind::Mark, "hexed", "") == 6,
           "reset clears ranks, keeps the level, and leaves the hexed ledger");
     Check(reset.ChooseStarter("mage", why) && SpendPool(reset, "intellect", why),
           "the reset mage spends the pooled class points");
@@ -920,8 +984,9 @@ void TestHexbound()
             curseFight.ClearHabits();
         }
     }
-    Check(curses >= 8 && HasId(landed.ChoiceIds(), "hexbound"),
-          "eight landed hexes from the fight open hexbound");
+    NoteAfflictedWins(landed, 2);
+    Check(curses >= 6 && HasId(landed.ChoiceIds(), "hexbound"),
+          "landed hexes and afflicted wins from the fight open hexbound");
 }
 
 void TestTitleSheet()
@@ -1346,8 +1411,8 @@ void TestPlaystyleTitles()
     const ClassDef* oathbound = data.FindClass("oathbound");
     const ClassDef* templar = data.FindClass("templar");
     Check(oathbound != nullptr && templar != nullptr && oathbound->Offer == EvolutionOffer::Meld &&
-              oathbound->EvolvesFrom == "fighter" && oathbound->Meld.On == DeedOn::Tag &&
-              oathbound->Meld.Tag == "heal" && templar->Offer == EvolutionOffer::Guaranteed &&
+              oathbound->EvolvesFrom == "fighter" && oathbound->Meld.Op == DeedOp::All &&
+              templar->Offer == EvolutionOffer::Guaranteed &&
               templar->EvolvesFrom == "cleric",
           "oathbound is the fighter heal meld, and templar is the cleric's own path");
     if (oathbound == nullptr || templar == nullptr)
@@ -1362,21 +1427,31 @@ void TestPlaystyleTitles()
     Hero crushed = StartHero(data);
     if (!crushed.IsReady())
         return;
+    HabitNote blow;
+    blow.Kind = std::string(kHabitDealt);
+    blow.Id = "heavy_blow";
+    blow.Amount = 18;
+    blow.Tags = {"crush"};
     for (i32 n = 0; n < 5; ++n)
-        crushed.NoteUse("heavy_blow");
-    Check(!HasId(crushed.TitleOffers(), "crusher"), "five heavy blows are short of Crusher");
-    crushed.NoteUse("heavy_blow");
-    Check(HasId(crushed.TitleOffers(), "crusher"), "the sixth heavy blow earns Crusher");
+        crushed.NoteHabit(blow);
+    Check(!HasId(crushed.TitleOffers(), "crusher"), "five landed heavy blows are short of Crusher");
+    crushed.NoteHabit(blow);
+    Check(HasId(crushed.TitleOffers(), "crusher"), "the sixth landed heavy blow earns Crusher");
     const std::vector<std::string> told = crushed.TakeNotices();
     Check(NoticeNames(told, "Crusher") && NoticeNames(told, "Cleave"),
           "the System names the title and the skill it unlocked");
 
     Hero guarded = StartHero(data);
-    for (i32 n = 0; n < 4; ++n)
-        guarded.NoteUse("brace");
-    Check(!HasId(guarded.TitleOffers(), "warden"), "four braces are short of Warden");
-    guarded.NoteUse("brace");
-    Check(HasId(guarded.TitleOffers(), "warden"), "five defense skills earn Warden");
+    HabitNote brace;
+    brace.Kind = std::string(kHabitBlocked);
+    brace.Id = "brace";
+    brace.Amount = 4;
+    brace.Tags = {"defense"};
+    for (i32 n = 0; n < 2; ++n)
+        guarded.NoteHabit(brace);
+    Check(!HasId(guarded.TitleOffers(), "warden"), "two blocks are short of Warden");
+    guarded.NoteHabit(brace);
+    Check(HasId(guarded.TitleOffers(), "warden"), "three blocks earn Warden");
 
     Hero blocked = StartHero(data);
     HabitNote stop;
@@ -1388,9 +1463,19 @@ void TestPlaystyleTitles()
     Check(HasId(blocked.TitleOffers(), "warden"), "three blocks earn Warden without the casts");
 
     Hero mended = StartHero(data);
+    HabitNote skillHeal;
+    skillHeal.Kind = std::string(kHabitHealed);
+    skillHeal.Id = "second_wind";
+    skillHeal.Amount = 8;
+    skillHeal.Tags = {"heal"};
+    HabitNote draught;
+    draught.Kind = std::string(kHabitHealed);
+    draught.Id = "minor_potion";
+    draught.Amount = 8;
+    draught.Tags = {"heal"};
     for (i32 n = 0; n < 3; ++n) {
-        mended.NoteUse("second_wind");
-        mended.NoteItem("minor_potion");
+        mended.NoteHabit(skillHeal);
+        mended.NoteHabit(draught);
     }
     Check(HasId(mended.TitleOffers(), "mender"), "heals from a skill and a potion share one count");
     std::string why;
@@ -1524,10 +1609,18 @@ void TestPlaystyleTitles()
 
     Hero host = StartHero(data);
     host.GrantXp(60);
-    for (i32 n = 0; n < 8; ++n)
-        host.NoteUse("second_wind");
+    HabitNote mend;
+    mend.Kind = std::string(kHabitHealed);
+    mend.Amount = 10;
+    HabitNote untouched;
+    untouched.Kind = std::string(kHabitUntouched);
+    untouched.Amount = 1;
+    for (i32 n = 0; n < 4; ++n)
+        host.NoteHabit(mend);
+    host.NoteHabit(untouched);
+    host.NoteHabit(untouched);
     const std::vector<std::string> paths = host.ChoiceIds();
-    Check(HasId(paths, "oathbound"), "eight heals still open oathbound");
+    Check(HasId(paths, "oathbound"), "healed HP and untouched wins still open oathbound");
     Check(NoticeNames(host.TakeNotices(), "Oathbound"), "the System names the meld");
 }
 
@@ -1541,7 +1634,7 @@ void TestLogSave()
     file.SetString("class", "fighter");
     file.SetInt("xp", 0);
     file.SetInt("counter.count", 1);
-    file.SetString("counter.0.key", "skill.tag:crush");
+    file.SetString("counter.0.key", "mark:heavy_blow");
     file.SetInt("counter.0.count", 6);
     Emerald::SaveSystem version(older.Path, 7);
     Check(version.Save("run", file, "v7"), "a version 7 ledger writes");
@@ -1555,7 +1648,7 @@ void TestLogSave()
         return;
     std::string why;
     Check(hero.ImportCareer(old.Run.Career, why), "the version 7 ledger imports");
-    Check(HasId(hero.TitleOffers(), "crusher"), "six stored crush swings earn Crusher on load");
+    Check(HasId(hero.TitleOffers(), "crusher"), "six stored landed heavy blows earn Crusher on load");
     Check(NoticeNames(hero.TakeNotices(), "Crusher"), "the migrated ledger still announces the title");
     Check(!hero.System().NoticesSettled, "the settled flag is spent on the first evaluation");
 
@@ -1619,6 +1712,332 @@ void TestMissingHurt()
           "a stored zero stays untouched");
 }
 
+void NoteHabitKind(Hero& hero, std::string_view kind, std::string_view id, i32 amount,
+                   std::vector<std::string> tags = {})
+{
+    HabitNote note;
+    note.Kind = std::string(kind);
+    note.Id = std::string(id);
+    note.Amount = amount;
+    note.Tags = std::move(tags);
+    hero.NoteHabit(note);
+}
+
+bool HabitsHave(const Battle& fight, std::string_view kind)
+{
+    for (const HabitNote& note : fight.Habits()) {
+        if (note.Kind == kind)
+            return true;
+    }
+    return false;
+}
+
+void TestEffectiveCounters()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    std::string why;
+
+    Battle full(data, std::make_unique<AgilityRoundModel>());
+    Check(full.Start("fighter", 1, "wolf", why), "a full-health fight starts");
+    if (full.Actor() == CombatantSide::Enemy && full.Result() == BattleResult::Ongoing)
+        full.EnemyAct();
+    full.ClearHabits();
+    full.SetPlayerHp(full.Player().MaxHp);
+    if (full.Actor() == CombatantSide::Player && full.Result() == BattleResult::Ongoing) {
+        const ActionResult wind = full.UseSkill("second_wind");
+        Check(wind.Accepted && wind.Healing == 0 && !HabitsHave(full, kHabitHealed),
+              "second wind at full health does not count as healing");
+    } else {
+        Check(false, "second wind at full health does not count as healing");
+    }
+
+    Battle potion(data, std::make_unique<AgilityRoundModel>());
+    Check(potion.Start("fighter", 1, "wolf", why), "a potion fight starts");
+    if (potion.Actor() == CombatantSide::Enemy && potion.Result() == BattleResult::Ongoing)
+        potion.EnemyAct();
+    potion.ClearHabits();
+    potion.SetPlayerHp(potion.Player().MaxHp);
+    const ItemDef* draught = data.FindItem("minor_potion");
+    if (draught != nullptr && potion.Actor() == CombatantSide::Player &&
+        potion.Result() == BattleResult::Ongoing) {
+        const ActionResult drunk = potion.UseItem(*draught);
+        Check(drunk.Accepted && drunk.Healing == 0 && !HabitsHave(potion, kHabitHealed),
+              "a potion on a full-health hero does not count as healing");
+    } else {
+        Check(false, "a potion on a full-health hero does not count as healing");
+    }
+
+    Battle guard(data, std::make_unique<AgilityRoundModel>());
+    Check(guard.Start("fighter", 1, "wolf", why), "a guard fight starts");
+    if (guard.Actor() == CombatantSide::Enemy && guard.Result() == BattleResult::Ongoing)
+        guard.EnemyAct();
+    if (guard.Actor() == CombatantSide::Player && guard.Result() == BattleResult::Ongoing) {
+        const ActionResult brace = guard.UseSkill("brace");
+        Check(brace.Accepted && !HabitsHave(guard, kHabitBlocked),
+              "raising a guard against nothing does not count as a block");
+    }
+
+    Battle curse(data, std::make_unique<AgilityRoundModel>());
+    Check(curse.Start("fighter", 5, "barrow_brute", why), "a brute fight starts");
+    bool stunned = false;
+    for (i32 step = 0; step < 12 && curse.Result() == BattleResult::Ongoing; ++step) {
+        if (curse.Actor() != CombatantSide::Player) {
+            curse.EnemyAct();
+            curse.ClearHabits();
+            continue;
+        }
+        bool bellowed = false;
+        for (const StatusInstance& status : curse.Enemy().Statuses) {
+            if (status.Id == "steadfast")
+                bellowed = true;
+        }
+        if (!bellowed) {
+            curse.UseSkill("strike");
+            curse.ClearHabits();
+            continue;
+        }
+        const ActionResult blow = curse.UseSkill("heavy_blow");
+        Check(blow.Accepted, "heavy blow is accepted against a steadfast brute");
+        for (const HabitNote& note : curse.Habits()) {
+            if (note.Kind == std::string(kHabitStatus) && note.Id == "stunned")
+                stunned = true;
+        }
+        break;
+    }
+    Check(!stunned, "a stun shrugged off by steadfast does not count");
+
+    Battle miss(data, std::make_unique<AgilityRoundModel>());
+    Check(miss.Start("fighter", 1, "wolf", why), "a miss fight starts");
+    if (miss.Actor() == CombatantSide::Enemy && miss.Result() == BattleResult::Ongoing) {
+        miss.EnemyAct();
+        Check(!HabitsHave(miss, kHabitDealt) && !HabitsHave(miss, kHabitFinisher),
+              "an enemy turn does not count a player crush hit");
+    }
+}
+
+void TestPathStyles()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+
+    Hero defend = StartHero(data);
+    if (!defend.IsReady())
+        return;
+    defend.GrantXp(60);
+    for (i32 n = 0; n < 4; ++n)
+        NoteHabitKind(defend, kHabitHealed, "second_wind", 10, {"heal"});
+    NoteHabitKind(defend, kHabitDefensiveWin, {}, 1);
+    NoteHabitKind(defend, kHabitDefensiveWin, {}, 1);
+    Check(HasId(defend.ChoiceIds(), "oathbound") &&
+              SystemCount(defend.System(), SystemEventKind::Mark, "", "clutch") == 0,
+          "a defensive oathbound qualifies with zero clutch wins");
+
+    Hero clean = StartHero(data);
+    clean.GrantXp(60);
+    for (i32 n = 0; n < 4; ++n)
+        NoteHabitKind(clean, kHabitHealed, "second_wind", 10, {"heal"});
+    NoteHabitKind(clean, kHabitUntouched, {}, 1);
+    NoteHabitKind(clean, kHabitUntouched, {}, 1);
+    Check(HasId(clean.ChoiceIds(), "oathbound"),
+          "untouched wins can qualify oathbound without a clutch win");
+
+    Hero close = StartHero(data);
+    close.GrantXp(60);
+    for (i32 n = 0; n < 4; ++n)
+        NoteHabitKind(close, kHabitHealed, "second_wind", 10, {"heal"});
+    NoteHabitKind(close, kHabitClutch, {}, 1);
+    Check(HasId(close.ChoiceIds(), "oathbound"), "one clutch win can qualify oathbound");
+
+    Hero healOnly = StartHero(data);
+    healOnly.GrantXp(60);
+    for (i32 n = 0; n < 8; ++n)
+        NoteHabitKind(healOnly, kHabitHealed, "second_wind", 10, {"heal"});
+    Check(!HasId(healOnly.ChoiceIds(), "oathbound"),
+          "healing alone does not open oathbound");
+
+    Hero crush = StartHero(data);
+    crush.GrantXp(60);
+    for (i32 n = 0; n < 4; ++n)
+        NoteHabitKind(crush, kHabitDealt, "heavy_blow", 18, {"crush"});
+    Check(!HasId(crush.ChoiceIds(), "reaver"), "heavy crush hits without finishers stay closed");
+    NoteHabitKind(crush, kHabitFinisher, "heavy_blow", 1, {"crush"});
+    NoteHabitKind(crush, kHabitFinisher, "heavy_blow", 1, {"crush"});
+    Check(HasId(crush.ChoiceIds(), "reaver"), "heavy crush hits and finishers open reaver");
+
+    Hero light = StartHero(data);
+    light.GrantXp(60);
+    for (i32 n = 0; n < 8; ++n)
+        NoteHabitKind(light, kHabitDealt, "heavy_blow", 8, {"crush"});
+    NoteHabitKind(light, kHabitFinisher, "heavy_blow", 1, {"crush"});
+    NoteHabitKind(light, kHabitFinisher, "heavy_blow", 1, {"crush"});
+    Check(!HasId(light.ChoiceIds(), "reaver"), "light crush hits do not open reaver");
+
+    Hero mage = StartHero(data);
+    std::string why;
+    Check(mage.AdoptStarter("mage", why), "a style mage starts");
+    mage.GrantXp(60);
+    NoteHexed(mage, 6);
+    Check(!HasId(mage.ChoiceIds(), "hexbound"), "curses without afflicted wins stay closed");
+    NoteAfflictedWins(mage, 2);
+    Check(HasId(mage.ChoiceIds(), "hexbound"), "curses and afflicted wins open hexbound");
+
+    const std::vector<std::string> first = crush.ChoiceIds();
+    const std::vector<std::string> second = crush.ChoiceIds();
+    Check(first == second && first.size() == 3 && first[0] == "berserker" && first[1] == "guardian" &&
+              first[2] == "reaver",
+          "the offer list is guaranteed paths, then the earned meld");
+}
+
+void TestObservedLines()
+{
+    Database data = Shipped();
+    if (!data.IsLoaded())
+        return;
+    const SystemRules& rules = data.GetSystem();
+    Check(rules.ObservedHeader == "[System] Your actions have been observed.",
+          "the observed header is the approved line");
+    Check(rules.ObservedFooter == "Ascension available: {name}.",
+          "the evolution footer is the approved line");
+    Check(rules.ObservedMany == "Several paths have opened. The choice is yours alone.",
+          "the several-paths line is the approved line");
+
+    struct PathCase {
+        const char* Starter;
+        const char* Path;
+        const char* Deed;
+        const char* Fallback;
+    };
+    const PathCase paths[] = {
+        {"fighter", "berserker",
+         "You met strength with greater strength. Your fury left your foes no answer.",
+         "There is a heat in you that has not yet been spent."},
+        {"fighter", "guardian",
+         "Blows meant to break you found nothing to break. You won by refusing to fall.",
+         "You have learned where to stand. Others may one day stand behind you."},
+        {"fighter", "oathbound",
+         "Where others sought victory through strength alone, you endured. You restored what was "
+         "lost and held your ground.",
+         ""},
+        {"fighter", "reaver", "Your heaviest blows landed true, and they ended what they began.", ""},
+        {"mage", "elementalist",
+         "Your fire found its mark again and again. The flame has begun to know your voice.",
+         "A spark that is fed long enough will answer."},
+        {"mage", "warlock",
+         "You took power where it was offered and did not flinch at the price.",
+         "Something beyond the veil has noticed your hunger."},
+        {"mage", "hexbound", "Your curses held, and your enemies fell while still bearing them.", ""},
+        {"rogue", "assassin",
+         "You found the openings others missed, and the wounds you opened did not close.",
+         "Patience and a blade are a dangerous pairing."},
+        {"rogue", "scout", "You chose your quarry, marked it, and it did not escape you.",
+         "Your eyes reach farther than your blade."},
+        {"cleric", "priest",
+         "Between the blows, you mended what was broken. Each time the fight would have kept you "
+         "down, you rose.",
+         "Your prayers have begun to carry weight."},
+        {"cleric", "templar",
+         "You raised your guard and struck back through it. Faith, for you, has an edge.",
+         "You keep watch even when the line holds."},
+    };
+
+    for (const PathCase& row : paths) {
+        const ClassDef* path = data.FindClass(row.Path);
+        Check(path != nullptr && path->Observed == row.Deed, "the path keeps its approved deed line");
+        if (path == nullptr)
+            continue;
+        if (path->Offer == EvolutionOffer::Guaranteed)
+            Check(path->ObservedFallback == row.Fallback, "the path keeps its approved fallback");
+        SystemState empty;
+        Check(ObservedLine(empty, *path, row.Starter, 5) ==
+                  (path->Offer == EvolutionOffer::Meld ? std::string(row.Deed)
+                                                      : std::string(row.Fallback)),
+              "an unmet observe deed shows the fallback, and a meld shows its deed line");
+    }
+
+    Hero fighter = StartHero(data);
+    if (!fighter.IsReady())
+        return;
+    fighter.GrantXp(60);
+    const ClassDef* berserker = data.FindClass("berserker");
+    const ClassDef* guardian = data.FindClass("guardian");
+    Check(berserker != nullptr &&
+              ObservedLine(fighter.System(), *berserker, "fighter", 5) ==
+                  berserker->ObservedFallback,
+          "berserker shows the quiet line before the deed");
+    for (i32 n = 0; n < 2; ++n)
+        NoteHabitKind(fighter, kHabitAggressiveWin, {}, 1);
+    Check(ObservedLine(fighter.System(), *berserker, "fighter", 5) == berserker->Observed,
+          "berserker shows the deed line after aggressive wins");
+    Check(guardian != nullptr &&
+              ObservedLine(fighter.System(), *guardian, "fighter", 5) == guardian->ObservedFallback,
+          "guardian shows the quiet line before the deed");
+    NoteHabitKind(fighter, kHabitBlocked, "brace", 24, {"defense"});
+    Check(ObservedLine(fighter.System(), *guardian, "fighter", 5) == guardian->Observed,
+          "guardian shows the deed line after damage prevented");
+
+    Hero mage = StartHero(data);
+    std::string why;
+    Check(mage.AdoptStarter("mage", why), "an observed mage starts");
+    mage.GrantXp(60);
+    const ClassDef* elementalist = data.FindClass("elementalist");
+    const ClassDef* warlock = data.FindClass("warlock");
+    Check(elementalist != nullptr &&
+              ObservedLine(mage.System(), *elementalist, "mage", 5) == elementalist->ObservedFallback,
+          "elementalist shows the quiet line before ember hits");
+    for (i32 n = 0; n < 4; ++n)
+        NoteHabitKind(mage, kHabitDealt, "ember", 8);
+    Check(ObservedLine(mage.System(), *elementalist, "mage", 5) == elementalist->Observed,
+          "elementalist shows the deed line after ember hits");
+    Check(warlock != nullptr &&
+              ObservedLine(mage.System(), *warlock, "mage", 5) == warlock->ObservedFallback,
+          "warlock shows the quiet line while wither and pact are not yet granted");
+
+    Hero rogue = StartHero(data);
+    Check(rogue.AdoptStarter("rogue", why), "an observed rogue starts");
+    rogue.GrantXp(60);
+    const ClassDef* assassin = data.FindClass("assassin");
+    const ClassDef* scout = data.FindClass("scout");
+    for (i32 n = 0; n < 3; ++n)
+        NoteHabitKind(rogue, kHabitDealt, "ambush", 8);
+    Check(assassin != nullptr &&
+              ObservedLine(rogue.System(), *assassin, "rogue", 5) == assassin->Observed,
+          "assassin shows the deed line after ambush hits");
+    for (i32 n = 0; n < 3; ++n)
+        NoteHabitKind(rogue, kHabitDealt, "mark", 4);
+    Check(scout != nullptr && ObservedLine(rogue.System(), *scout, "rogue", 5) == scout->Observed,
+          "scout shows the deed line after mark hits");
+
+    Hero cleric = StartHero(data);
+    Check(cleric.AdoptStarter("cleric", why), "an observed cleric starts");
+    cleric.GrantXp(60);
+    const ClassDef* priest = data.FindClass("priest");
+    const ClassDef* templar = data.FindClass("templar");
+    Check(priest != nullptr &&
+              ObservedLine(cleric.System(), *priest, "cleric", 5) == priest->ObservedFallback,
+          "priest shows the quiet line before healing");
+    NoteHabitKind(cleric, kHabitHealed, "prayer", 30, {"heal"});
+    Check(ObservedLine(cleric.System(), *priest, "cleric", 5) == priest->Observed,
+          "priest shows the deed line after HP restored");
+    NoteHabitKind(cleric, kHabitBlocked, "sanctuary", 16, {"defense"});
+    for (i32 n = 0; n < 3; ++n)
+        NoteHabitKind(cleric, kHabitDealt, "smite", 8);
+    Check(templar != nullptr &&
+              ObservedLine(cleric.System(), *templar, "cleric", 5) == templar->Observed,
+          "templar shows the deed line after ward and smite");
+
+    Hero opened = StartHero(data);
+    opened.GrantXp(60);
+    const std::vector<std::string> notices = opened.TakeNotices();
+    Check(NoticeNames(notices, "[System] Your actions have been observed.") &&
+              NoticeNames(notices, "Ascension available: Berserker.") &&
+              NoticeNames(notices, "Ascension available: Guardian.") &&
+              NoticeNames(notices, "Several paths have opened. The choice is yours alone."),
+          "several guaranteed paths announce the header, footers, and the closing line");
+}
+
 void TestGuardBlock()
 {
     Database data = Shipped();
@@ -1669,6 +2088,9 @@ int main()
     TestLogSave();
     TestMissingHurt();
     TestGuardBlock();
+    TestEffectiveCounters();
+    TestPathStyles();
+    TestObservedLines();
     if (g_Failures == 0)
         std::printf("All system checks passed.\n");
     else
