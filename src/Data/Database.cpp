@@ -1635,7 +1635,7 @@ bool ReadDeed(const Json& object, DeedDef& deed, std::string& error, i32 depth)
         return ReadDeedList(object[key], key, deed.Parts, error, depth);
     }
     std::string unknown;
-    if (!AllowKeys(object, {"on", "id", "tag", "atLeast", "equipped"}, unknown)) {
+    if (!AllowKeys(object, {"on", "id", "tag", "atLeast", "equipped", "sum"}, unknown)) {
         error = "unknown field " + Quote(unknown);
         return false;
     }
@@ -1697,6 +1697,8 @@ bool ReadDeed(const Json& object, DeedDef& deed, std::string& error, i32 depth)
         error = "equipped is only set on a title deed";
         return false;
     }
+    if (!OptionalBool(object, "sum", deed.Sum, error))
+        return false;
     if (!OptionalInt(object, "atLeast", 1, 999999, deed.AtLeast, error))
         return false;
     if (deed.On == DeedOn::Level) {
@@ -1744,8 +1746,11 @@ void PushMark(SystemRules& rules, std::string kind, std::string tag)
 SystemRules DefaultSystemRules()
 {
     SystemRules rules;
-    const char* kinds[] = {"blocked", "healed", "heavy", "status", "fled", "untouched",
-                           "clutch",   "gold",   "step",  "region"};
+    const char* kinds[] = {"blocked",        "healed",         "heavy",          "status",
+                           "fled",           "untouched",      "clutch",         "gold",
+                           "step",           "region",         "finisher",       "defensive_win",
+                           "afflicted_win",  "aggressive_win", "heavy_crush",
+                           "marked_kill",    "cast_low"};
     for (const char* kind : kinds)
         PushMark(rules, kind, kind);
     return rules;
@@ -1759,8 +1764,9 @@ bool ReadSystem(const Json& object, SystemRules& rules, std::string& error)
     }
     std::string unknown;
     if (!AllowKeys(object,
-                   {"title", "skill", "meld", "log", "empty", "logKeep", "heavyAt", "clutchPercent",
-                    "marks"},
+                   {"title", "skill", "meld", "observed", "evolution", "paths", "log", "empty",
+                    "logKeep", "heavyAt", "heavyCrushPercent", "heavyPercent", "defendPercent",
+                    "defendMin", "aggressiveTurns", "aggressiveHits", "clutchPercent", "marks"},
                    unknown)) {
         error = "unknown field " + Quote(unknown);
         return false;
@@ -1771,12 +1777,27 @@ bool ReadSystem(const Json& object, SystemRules& rules, std::string& error)
         return false;
     if (object.contains("meld") && !RequireString(object, "meld", rules.MeldNotice, error))
         return false;
+    if (object.contains("observed") &&
+        !RequireString(object, "observed", rules.ObservedHeader, error))
+        return false;
+    if (object.contains("evolution") &&
+        !RequireString(object, "evolution", rules.ObservedFooter, error))
+        return false;
+    if (object.contains("paths") && !RequireString(object, "paths", rules.ObservedMany, error))
+        return false;
     if (object.contains("log") && !RequireString(object, "log", rules.LogLabel, error))
         return false;
     if (object.contains("empty") && !RequireString(object, "empty", rules.LogEmpty, error))
         return false;
+    i32 ignoredHeavyAt = 16;
     if (!OptionalInt(object, "logKeep", 1, 64, rules.LogKeep, error) ||
-        !OptionalInt(object, "heavyAt", 1, 9999, rules.HeavyAt, error) ||
+        !OptionalInt(object, "heavyAt", 1, 9999, ignoredHeavyAt, error) ||
+        !OptionalInt(object, "heavyCrushPercent", 1, 100, rules.HeavyCrushPercent, error) ||
+        !OptionalInt(object, "heavyPercent", 1, 100, rules.HeavyPercent, error) ||
+        !OptionalInt(object, "defendPercent", 1, 100, rules.DefendPercent, error) ||
+        !OptionalInt(object, "defendMin", 1, 9999, rules.DefendMin, error) ||
+        !OptionalInt(object, "aggressiveTurns", 1, 99, rules.AggressiveTurns, error) ||
+        !OptionalInt(object, "aggressiveHits", 1, 99, rules.AggressiveHits, error) ||
         !OptionalInt(object, "clutchPercent", 1, 100, rules.ClutchPercent, error))
         return false;
     if (!object.contains("marks"))
@@ -2049,7 +2070,7 @@ bool LoadClasses(const Json& root, Parsed& parsed, std::string& error)
             if (!AllowKeys(entry,
                            {"id", "name", "description", "evolvesFrom", "evolveLevel", "bonus",
                             "growth", "skills", "passives", "picks", "starter", "rarity", "offer",
-                            "meld", "systemSkills"},
+                            "meld", "observed", "observedFallback", "observe", "systemSkills"},
                            unknown))
                 return fail("unknown field " + Quote(unknown));
             if (!RequireString(entry, "evolvesFrom", klass.EvolvesFrom, error))
@@ -2138,6 +2159,24 @@ bool LoadClasses(const Json& root, Parsed& parsed, std::string& error)
             } else if (entry.contains("meld")) {
                 return fail("meld is only set when offer is meld");
             }
+        }
+        if (evolution) {
+            if (!OptionalString(entry, "observed", klass.Observed, error) ||
+                !OptionalString(entry, "observedFallback", klass.ObservedFallback, error))
+                return fail(error);
+            if (entry.contains("observe")) {
+                if (!ReadDeed(entry["observe"], klass.Observe, why))
+                    return fail(why);
+                klass.HasObserve = true;
+            }
+            if (klass.Offer == EvolutionOffer::Meld && entry.contains("observedFallback"))
+                return fail("a meld has no observedFallback");
+            if (klass.Offer == EvolutionOffer::Guaranteed && entry.contains("observe") &&
+                klass.Observed.empty())
+                return fail("an observe deed needs observed");
+        } else if (entry.contains("observed") || entry.contains("observedFallback") ||
+                   entry.contains("observe")) {
+            return fail("a base class has no observation");
         }
         const auto systemSkills = entry.find("systemSkills");
         if (systemSkills != entry.end()) {
@@ -4077,7 +4116,7 @@ bool LoadStatuses(const Json& root, Parsed& parsed, std::string& error)
         std::string unknown;
         if (!AllowKeys(entry,
                        {"id", "name", "description", "damagePerTurn", "turns", "maxStacks",
-                        "damageTakenPercent", "damageDealtPercent", "skipAction", "resists"},
+                        "damageTakenPercent", "damageDealtPercent", "skipAction", "resists", "tags"},
                        unknown))
             return fail("unknown field " + Quote(unknown));
         if (!OptionalInt(entry, "damagePerTurn", 0, 999, status.DamagePerTurn, error) ||
@@ -4102,6 +4141,8 @@ bool LoadStatuses(const Json& root, Parsed& parsed, std::string& error)
                 status.Resists.push_back(resisted.get<std::string>());
             }
         }
+        if (!ReadTags(entry, status.Tags, error))
+            return fail(error);
         if (status.DamagePerTurn <= 0 && status.DamageTakenPercent <= 0 &&
             status.DamageDealtPercent <= 0 && !status.SkipAction && status.Resists.empty())
             return fail("needs damage, a percent, skipAction, or resists");
@@ -4615,8 +4656,16 @@ bool DeedKnown(const Parsed& parsed, const DeedDef& deed, const std::string& whe
         missing = FindId(parsed.Classes, deed.Id) == nullptr;
     else if (deed.On == DeedOn::Title)
         missing = FindId(parsed.Titles, deed.Id) == nullptr;
-    else if (deed.On == DeedOn::Mark)
-        missing = !IdKnown(parsed, deed.Id);
+    else if (deed.On == DeedOn::Mark) {
+        missing = !IdKnown(parsed, deed.Id) && deed.Id != kHabitBlocked &&
+                  deed.Id != kHabitHealed && deed.Id != kHabitDealt && deed.Id != kHabitStatus &&
+                  deed.Id != kHabitFled && deed.Id != kHabitUntouched && deed.Id != kHabitClutch &&
+                  deed.Id != kHabitGold && deed.Id != kHabitStep && deed.Id != kHabitRegion &&
+                  deed.Id != kHabitHeavy && deed.Id != kHabitFinisher &&
+                  deed.Id != kHabitDefensiveWin && deed.Id != kHabitAfflictedWin &&
+                  deed.Id != kHabitAggressiveWin && deed.Id != kHabitHeavyCrush &&
+                  deed.Id != kHabitMarkedKill;
+    }
     if (!missing)
         return true;
     error = where + ": deed id " + Quote(deed.Id) + " does not exist";
@@ -4655,6 +4704,8 @@ bool CrossCheck(const Parsed& parsed, std::string& error)
         }
         if (klass.Offer == EvolutionOffer::Meld &&
             !DeedKnown(parsed, klass.Meld, classWhere, error))
+            return false;
+        if (klass.HasObserve && !DeedKnown(parsed, klass.Observe, classWhere, error))
             return false;
         for (const SystemSkillRule& rule : klass.SystemSkills) {
             if (!DeedKnown(parsed, rule.Deed, classWhere, error))

@@ -169,6 +169,8 @@ struct StatusDef {
     bool SkipAction = false;
     // Status ids this one blocks while it is up. An enraged boss can list "stunned".
     std::vector<std::string> Resists;
+    // Labels such as curse. A kill counts as cursed only while a curse tag is still up.
+    std::vector<std::string> Tags;
 };
 
 // The integers from combat.json. Damage, before a guard, is
@@ -307,11 +309,15 @@ struct DeedDef {
     i32 AtLeast = 1;
     // Title counts. Worn means the title is equipped. Otherwise it is owned.
     bool Worn = false;
+    // When set, AtLeast is compared with the sum of Amount, not the event count.
+    // Older files omit this and keep counting events.
+    bool Sum = false;
     std::vector<DeedDef> Parts;
 };
 
 // Facts the fight can report. The tag each one writes lives in titles.json, under
-// system.marks. Dealt is not a counter: a blow at least heavyAt becomes the heavy mark.
+// system.marks. Dealt is not a counter: Battle tags a blow heavy when it clears the
+// heavy share of the target's max health.
 inline constexpr std::string_view kHabitBlocked = "blocked";
 inline constexpr std::string_view kHabitHealed = "healed";
 inline constexpr std::string_view kHabitDealt = "dealt";
@@ -323,6 +329,13 @@ inline constexpr std::string_view kHabitGold = "gold";
 inline constexpr std::string_view kHabitStep = "step";
 inline constexpr std::string_view kHabitRegion = "region";
 inline constexpr std::string_view kHabitHeavy = "heavy";
+inline constexpr std::string_view kHabitFinisher = "finisher";
+inline constexpr std::string_view kHabitDefensiveWin = "defensive_win";
+inline constexpr std::string_view kHabitAfflictedWin = "afflicted_win";
+inline constexpr std::string_view kHabitAggressiveWin = "aggressive_win";
+inline constexpr std::string_view kHabitHeavyCrush = "heavy_crush";
+inline constexpr std::string_view kHabitMarkedKill = "marked_kill";
+inline constexpr std::string_view kHabitCastLow = "cast_low";
 
 // One observed habit. Kind is one of the ids above. Id is a skill, item, status, or
 // map when the fact has one. Amount is the damage, the gold, or 1. Tags are the
@@ -395,10 +408,21 @@ struct SystemRules {
     std::string TitleNotice = "[System] Title earned: {name}";
     std::string SkillNotice = "[System] Skill unlocked: {name}";
     std::string MeldNotice = "[System] Path opened: {name}";
+    std::string ObservedHeader = "[System] Your actions have been observed.";
+    std::string ObservedFooter = "Ascension available: {name}.";
+    std::string ObservedMany = "Several paths have opened. The choice is yours alone.";
     std::string LogLabel = "SYSTEM";
     std::string LogEmpty = "The System has written nothing.";
     i32 LogKeep = 32;
-    i32 HeavyAt = 16;
+    // A crush-tagged hit is heavy when the damage is at least heavyCrushPercent of
+    // the target's max health. Any other hit is heavy at heavyPercent. Battle writes
+    // the heavy tag. An older titles file may still name heavyAt; the loader ignores it.
+    i32 HeavyCrushPercent = 35;
+    i32 HeavyPercent = 70;
+    i32 DefendPercent = 20;
+    i32 DefendMin = 8;
+    i32 AggressiveTurns = 6;
+    i32 AggressiveHits = 2;
     i32 ClutchPercent = 25;
     std::vector<SystemMark> Marks;
 
@@ -469,6 +493,13 @@ struct ClassDef {
     std::string Rarity;
     EvolutionOffer Offer = EvolutionOffer::Guaranteed;
     DeedDef Meld;
+    // Observation line shown when this path is offered. A meld uses this once its
+    // deed is met. A guaranteed path uses Observed when Observe holds, otherwise
+    // ObservedFallback. Empty means the path adds no observation line.
+    std::string Observed;
+    std::string ObservedFallback;
+    DeedDef Observe;
+    bool HasObserve = false;
     std::vector<SystemSkillRule> SystemSkills;
 
     [[nodiscard]] bool IsEvolution() const { return !EvolvesFrom.empty(); }

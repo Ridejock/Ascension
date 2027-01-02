@@ -1744,8 +1744,8 @@ void TestShippedStarters()
     const ClassDef* hexbound = data.FindClass("hexbound");
     Check(hexbound != nullptr && hexbound->Skills.size() == 1 && hexbound->Passives.size() == 1 &&
               hexbound->Skills[0].Id == "malison" && hexbound->Passives[0].Id == "hexcraft" &&
-              hexbound->Meld.On == DeedOn::Mark && hexbound->Meld.Id == "hexed" &&
-              hexbound->Meld.AtLeast == 8 && hexbound->Rarity == "rare",
+              hexbound->Meld.Op == DeedOp::All && hexbound->Meld.Parts.size() == 2 &&
+              hexbound->Rarity == "rare",
           "hexbound is the mage hexed meld and grants malison and hexcraft");
     const auto fighterPaths = data.EvolutionsOf("fighter");
     Check(fighterPaths.size() == 4 && fighterPaths[0]->Id == "berserker" &&

@@ -276,6 +276,12 @@ struct SaveSlot {
 // a script that already writes run.sav still does.
 class RunSave {
 public:
+    // Version 9. Grandfathered meld ids (grandfather.count, grandfather.N) keep a
+    // pre-0.1.9 offer that the old heal, crush, or hexed rule had already opened,
+    // and only while the hero is still a base class. The migration does not invent
+    // the new counters. fight.prevented, fight.heavy, fight.victoryNoted, and the
+    // pending habit list keep a mid-fight save's playstyle totals. A file that
+    // omits them loads zero, false, and an empty list.
     // Version 8. The System log (notice.count, notice.N) and the meld ids already
     // announced (meldNoted.count, meldNoted.N) are stored. A version 7 file has
     // neither. The migration sets system.settled so the first evaluation records
@@ -304,7 +310,7 @@ public:
     // Version 4 is a map id and a tile, cleared spawns are string ids, and HP and focus
     // are kept between fights, including after a flee. Found ids and dialogue flags were
     // already optional in version 3: a missing list claimed nothing and set no talk flags.
-    static constexpr u32 kVersion = 8;
+    static constexpr u32 kVersion = 9;
 
     explicit RunSave(std::filesystem::path folder);
 

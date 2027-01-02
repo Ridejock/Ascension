@@ -195,6 +195,41 @@ void MigrateRunV7(Emerald::SaveData& data)
         data.SetBool("system.settled", true);
 }
 
+i32 SavedCount(const Emerald::SaveData& data, std::string_view key)
+{
+    const i32 count = data.GetInt("counter.count", 0);
+    for (i32 index = 0; index < count; ++index) {
+        if (data.GetString(Key("counter", index, "key")) == key)
+            return data.GetInt(Key("counter", index, "count"), 0);
+    }
+    return 0;
+}
+
+void KeepOffer(Emerald::SaveData& data, i32& kept, std::string_view id)
+{
+    data.SetString(Key("grandfather", kept, {}), std::string(id));
+    ++kept;
+}
+
+// Version 8 stored the 0.1.8 meld counters. A base-class hero who already met an
+// old rule keeps that offer. The new counters stay at zero.
+void MigrateRunV8(Emerald::SaveData& data)
+{
+    if (data.Has("grandfather.count"))
+        return;
+    const std::string classId = data.GetString("class");
+    i32 kept = 0;
+    if (classId == "fighter") {
+        if (SavedCount(data, "tag:heal") >= 8)
+            KeepOffer(data, kept, "oathbound");
+        if (SavedCount(data, "skill.tag:crush") >= 8)
+            KeepOffer(data, kept, "reaver");
+    } else if (classId == "mage" && SavedCount(data, "mark:hexed") >= 8) {
+        KeepOffer(data, kept, "hexbound");
+    }
+    data.SetInt("grandfather.count", kept);
+}
+
 // Version 3's position is an encounter-list index. Version 4 stores a map, a tile, and
 // spawn ids. The index waits under legacy.index until the maps are loaded. A finished
 // fight did not carry HP in version 3; drop a leftover health field so it still does not.
@@ -222,6 +257,7 @@ Emerald::SaveSystem Open(const std::filesystem::path& folder)
     system.AddMigration(5, MigrateRunV5);
     system.AddMigration(6, MigrateRunV6);
     system.AddMigration(7, MigrateRunV7);
+    system.AddMigration(8, MigrateRunV8);
     return system;
 }
 
@@ -363,9 +399,30 @@ void WriteFight(const FightSnapshot& fight, Emerald::SaveData& data)
     }
     WriteUnit(data, "fight.player", fight.Player);
     data.SetInt("fight.foe.count", static_cast<i32>(fight.Foes.size()));
-    for (i32 index = 0; index < static_cast<i32>(fight.Foes.size()); ++index)
+    for (i32 index = 0; index < static_cast<i32>(fight.Foes.size()); ++index) {
         WriteUnit(data, Key("fight.foe", index, {}), fight.Foes[static_cast<usize>(index)]);
+        data.SetBool(Key("fight.foe", index, "fallen"), fight.Foes[static_cast<usize>(index)].FallenNoted);
+    }
     data.SetInt("fight.hurt", fight.PlayerHurt < 0 ? 0 : fight.PlayerHurt);
+    data.SetInt("fight.prevented", fight.Prevented < 0 ? 0 : fight.Prevented);
+    data.SetInt("fight.attempted", fight.Attempted < 0 ? 0 : fight.Attempted);
+    data.SetInt("fight.dealt", fight.Dealt < 0 ? 0 : fight.Dealt);
+    data.SetInt("fight.heavyDealt", fight.HeavyDealt < 0 ? 0 : fight.HeavyDealt);
+    data.SetInt("fight.heavyHits", fight.HeavyHits < 0 ? 0 : fight.HeavyHits);
+    data.SetBool("fight.heavy", fight.HeavyFight);
+    data.SetBool("fight.cursedKill", fight.CursedKill);
+    data.SetBool("fight.victoryNoted", fight.VictoryNoted);
+    data.SetInt("fight.habit.count", static_cast<i32>(fight.Habits.size()));
+    for (i32 index = 0; index < static_cast<i32>(fight.Habits.size()); ++index) {
+        const HabitNote& note = fight.Habits[static_cast<usize>(index)];
+        data.SetString(Key("fight.habit", index, "kind"), note.Kind);
+        data.SetString(Key("fight.habit", index, "id"), note.Id);
+        data.SetInt(Key("fight.habit", index, "amount"), note.Amount);
+        data.SetInt(Key("fight.habit", index, "tag.count"), static_cast<i32>(note.Tags.size()));
+        for (i32 tag = 0; tag < static_cast<i32>(note.Tags.size()); ++tag)
+            data.SetString(Key("fight.habit", index, Key("tag", tag, {})),
+                           note.Tags[static_cast<usize>(tag)]);
+    }
 }
 
 bool ReadFight(const Emerald::SaveData& data, FightSnapshot& fight, std::string& error)
@@ -415,6 +472,41 @@ bool ReadFight(const Emerald::SaveData& data, FightSnapshot& fight, std::string&
             error = "the save's foes are damaged";
             return false;
         }
+        fight.Foes[static_cast<usize>(index)].FallenNoted =
+            data.GetBool(Key("fight.foe", index, "fallen"), false);
+    }
+    fight.Prevented = data.GetInt("fight.prevented", 0);
+    if (fight.Prevented < 0)
+        fight.Prevented = 0;
+    fight.Attempted = data.GetInt("fight.attempted", 0);
+    if (fight.Attempted < 0)
+        fight.Attempted = 0;
+    fight.Dealt = data.GetInt("fight.dealt", 0);
+    if (fight.Dealt < 0)
+        fight.Dealt = 0;
+    fight.HeavyDealt = data.GetInt("fight.heavyDealt", 0);
+    if (fight.HeavyDealt < 0)
+        fight.HeavyDealt = 0;
+    fight.HeavyHits = data.GetInt("fight.heavyHits", 0);
+    if (fight.HeavyHits < 0)
+        fight.HeavyHits = 0;
+    fight.HeavyFight = data.GetBool("fight.heavy", false);
+    fight.CursedKill = data.GetBool("fight.cursedKill", false);
+    fight.VictoryNoted = data.GetBool("fight.victoryNoted", false);
+    const i32 habits = data.GetInt("fight.habit.count", 0);
+    if (!CountOk(habits, error))
+        return false;
+    fight.Habits.resize(static_cast<usize>(habits));
+    for (i32 index = 0; index < habits; ++index) {
+        HabitNote& note = fight.Habits[static_cast<usize>(index)];
+        note.Kind = data.GetString(Key("fight.habit", index, "kind"));
+        note.Id = data.GetString(Key("fight.habit", index, "id"));
+        note.Amount = data.GetInt(Key("fight.habit", index, "amount"), 0);
+        const i32 tags = data.GetInt(Key("fight.habit", index, "tag.count"), 0);
+        if (!CountOk(tags, error))
+            return false;
+        for (i32 tag = 0; tag < tags; ++tag)
+            note.Tags.push_back(data.GetString(Key("fight.habit", index, Key("tag", tag, {}))));
     }
     // A known fight with no hurt key was saved before the count existed. There is
     // no way to know the hero was untouched, so the win must not count as one.
@@ -495,6 +587,10 @@ void Store(const RunState& run, Emerald::SaveData& data)
         data.SetString(Key("meldNoted", index, {}), system.NotedMelds[static_cast<usize>(index)]);
     if (system.NoticesSettled)
         data.SetBool("system.settled", true);
+    data.SetInt("grandfather.count", static_cast<i32>(system.Grandfathered.size()));
+    for (i32 index = 0; index < static_cast<i32>(system.Grandfathered.size()); ++index)
+        data.SetString(Key("grandfather", index, {}),
+                       system.Grandfathered[static_cast<usize>(index)]);
 
     data.SetInt("gold", run.Bag.Gold);
     data.SetString("worn.weapon", run.Bag.Weapon);
@@ -742,6 +838,21 @@ bool Take(const Emerald::SaveData& data, RunState& run, std::string& error)
         system.NotedMelds[static_cast<usize>(index)] = id;
     }
     system.NoticesSettled = data.GetBool("system.settled", false);
+    const i32 kept = data.GetInt("grandfather.count", 0);
+    if (!CountOk(kept, error))
+        return false;
+    for (i32 index = 0; index < kept; ++index) {
+        const std::string id = data.GetString(Key("grandfather", index, {}));
+        if (id.empty())
+            continue;
+        bool seen = false;
+        for (const std::string& have : system.Grandfathered) {
+            if (have == id)
+                seen = true;
+        }
+        if (!seen)
+            system.Grandfathered.push_back(id);
+    }
     run.Career.FreeLegacy = data.GetBool("free.legacy", false);
 
     run.Bag.Gold = data.GetInt("gold", 0);

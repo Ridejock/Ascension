@@ -196,6 +196,8 @@ struct CombatantSnapshot {
     bool ShardDue = false;
     std::vector<std::string> SkillUseIds;
     std::vector<i32> SkillUseCounts;
+    // True once this foe's death has already written its playstyle marks.
+    bool FallenNoted = false;
 };
 
 // One ongoing fight. Known is false when the save only knows that a fight was in progress,
@@ -216,6 +218,17 @@ struct FightSnapshot {
     // Damage the player has taken this fight. A saved fight that omits the key
     // has no record of that damage, so the load treats it as already hurt.
     i32 PlayerHurt = 0;
+    // Playstyle totals for this fight. A file that omits them loads zero and false,
+    // so an older mid-fight save does not invent blocks or heavy blows.
+    i32 Prevented = 0;
+    i32 Attempted = 0;
+    i32 Dealt = 0;
+    i32 HeavyDealt = 0;
+    i32 HeavyHits = 0;
+    bool HeavyFight = false;
+    bool CursedKill = false;
+    bool VictoryNoted = false;
+    std::vector<HabitNote> Habits;
 };
 
 // Pools a fight starts from. Hp is clamped to 0..MaxHp. 0 is a defeat before anyone
@@ -235,6 +248,10 @@ public:
     Battle(const Database& data, std::unique_ptr<TurnModel> turns);
 
     bool Start(std::string_view classId, i32 level, std::string_view enemyId, std::string& error);
+
+    // Sets the fight's random cursor. Call it before Start. A fight that never
+    // calls this starts at cursor 0, which is the old order.
+    void SetSeed(i32 seed);
 
     // Same fight, starting at `pools` instead of full. A win's leftover HP and focus are
     // what the caller passes the next time.
@@ -433,7 +450,7 @@ private:
     void CollectGranted(bool hero, std::string_view enemyId,
                         std::vector<const SkillDef*>& out) const;
     void ApplyAlways(CombatantState& who, bool hero) const;
-    void RunTrigger(CombatantState& who, EffectTrigger trigger) const;
+    void RunTrigger(CombatantState& who, EffectTrigger trigger);
     void ArmSummon(i32 index, std::string& note);
     void EnterPhase(i32 index, std::string& note);
     [[nodiscard]] i32 RankedPower(const SkillDef& skill, i32 base) const;
@@ -447,10 +464,12 @@ private:
     void GrantMana(CombatantState& who, i32 amount) const;
     void RememberHabit(std::string_view kind, std::string id, i32 amount,
                        const std::vector<std::string>& tags);
+    void NoteFallen();
+    void NoteVictoryHabits();
     [[nodiscard]] bool SpendsMana(const SkillDef& skill) const;
     [[nodiscard]] bool CanPay(const CombatantState& who, const SkillDef& skill) const;
     // ApplyStatus unless a status `who` has up resists it. False when it was resisted.
-    bool Afflict(CombatantState& who, const StatusDef& status) const;
+    bool Afflict(CombatantState& who, const StatusDef& status);
 
     const Database* m_Data = nullptr;
     std::unique_ptr<TurnModel> m_Turns;
@@ -465,6 +484,7 @@ private:
     i32 m_Level = 1;
     i32 m_BaseCount = 0;
     i32 m_Target = 0;
+    i32 m_Seed = 0;
     i32 m_RandomCursor = 0;
     CombatantState m_Player;
     std::vector<CombatantState> m_Enemies;
@@ -485,6 +505,15 @@ private:
     BattleResult m_Result = BattleResult::Ongoing;
     i32 m_PlayerHurt = 0;
     std::vector<HabitNote> m_Habits;
+    i32 m_Prevented = 0;
+    i32 m_Attempted = 0;
+    i32 m_Dealt = 0;
+    i32 m_HeavyDealt = 0;
+    i32 m_HeavyHits = 0;
+    bool m_HeavyFight = false;
+    bool m_CursedKill = false;
+    bool m_VictoryNoted = false;
+    std::vector<bool> m_FallenNoted;
     // The skill that raised the player's guard, kept until that guard is spent.
     std::string m_GuardSkill;
     std::vector<std::string> m_GuardTags;

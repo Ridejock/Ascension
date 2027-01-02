@@ -32,6 +32,15 @@ i32 ClampPool(i64 value)
     return static_cast<i32>(value);
 }
 
+bool HasTag(const std::vector<std::string>& tags, std::string_view tag)
+{
+    for (const std::string& have : tags) {
+        if (have == tag)
+            return true;
+    }
+    return false;
+}
+
 i32 Scaled(i32 stat, i32 numerator, i32 denominator)
 {
     if (denominator == 0 || stat == 0 || numerator == 0)
@@ -190,6 +199,21 @@ CombatantSnapshot SnapOf(const CombatantState& who)
     shot.SkillUseIds = who.SkillUseIds;
     shot.SkillUseCounts = who.SkillUseCounts;
     return shot;
+}
+
+bool CurseHeld(const CombatantState& who, std::span<const StatusDef> catalog)
+{
+    for (const StatusInstance& have : who.Statuses) {
+        for (const StatusDef& status : catalog) {
+            if (status.Id != have.Id)
+                continue;
+            for (const std::string& tag : status.Tags) {
+                if (tag == "curse")
+                    return true;
+            }
+        }
+    }
+    return false;
 }
 
 i32 ClampPoolTo(i32 value, i32 least, i32 most)
@@ -700,6 +724,11 @@ bool Battle::Build(std::string& error, bool keepWounds)
     return true;
 }
 
+void Battle::SetSeed(i32 seed)
+{
+    m_Seed = seed < 0 ? 0 : seed;
+}
+
 bool Battle::Start(std::string_view classId, i32 level, std::string_view enemyId,
                    std::string& error)
 {
@@ -737,13 +766,22 @@ bool Battle::StartFight(std::string_view classId, i32 level, std::string_view en
     m_EncounterId.clear();
     m_FallbackEnemy.clear();
     m_EncounterName.clear();
-    m_RandomCursor = 0;
+    m_RandomCursor = m_Seed;
     m_Target = 0;
     m_BaseCount = 0;
     m_Started = false;
     m_Result = BattleResult::Ongoing;
     m_PlayerHurt = 0;
     m_Habits.clear();
+    m_Prevented = 0;
+    m_Attempted = 0;
+    m_Dealt = 0;
+    m_HeavyDealt = 0;
+    m_HeavyHits = 0;
+    m_HeavyFight = false;
+    m_CursedKill = false;
+    m_VictoryNoted = false;
+    m_FallenNoted.clear();
     m_GuardSkill.clear();
     m_GuardTags.clear();
     m_FleeAllowed = false;
@@ -1036,6 +1074,45 @@ ActionResult Battle::Reject(std::string text) const
     return result;
 }
 
+void Battle::NoteFallen()
+{
+    if (m_Data == nullptr)
+        return;
+    if (m_FallenNoted.size() < m_Enemies.size())
+        m_FallenNoted.resize(m_Enemies.size(), false);
+    const std::span<const StatusDef> catalog = m_Data->GetStatuses();
+    for (usize index = 0; index < m_Enemies.size(); ++index) {
+        if (m_FallenNoted[index] || m_Enemies[index].Alive())
+            continue;
+        m_FallenNoted[index] = true;
+        if (CurseHeld(m_Enemies[index], catalog))
+            m_CursedKill = true;
+        if (HoldsStatus(m_Enemies[index], "marked"))
+            RememberHabit(kHabitMarkedKill, m_Enemies[index].Id, 1, {});
+    }
+}
+
+void Battle::NoteVictoryHabits()
+{
+    NoteFallen();
+    if (m_VictoryNoted || m_Result != BattleResult::Victory)
+        return;
+    m_VictoryNoted = true;
+    const SystemRules& rules = m_Data != nullptr ? m_Data->GetSystem() : SystemRules{};
+    const bool defensive =
+        m_Attempted > 0 && m_Prevented >= rules.DefendMin &&
+        static_cast<i64>(m_Prevented) * 100 >= static_cast<i64>(m_Attempted) * rules.DefendPercent;
+    const bool heavyShare = m_Dealt > 0 && m_HeavyDealt * 2 > m_Dealt;
+    const bool quickHeavy =
+        m_TurnCount <= rules.AggressiveTurns && m_HeavyHits >= rules.AggressiveHits;
+    if (defensive)
+        RememberHabit(kHabitDefensiveWin, {}, 1, {});
+    if (m_CursedKill)
+        RememberHabit(kHabitAfflictedWin, {}, 1, {});
+    if (heavyShare || quickHeavy)
+        RememberHabit(kHabitAggressiveWin, {}, 1, {});
+}
+
 void Battle::FinishIfDead()
 {
     if (m_Player.Hp <= 0) {
@@ -1043,12 +1120,15 @@ void Battle::FinishIfDead()
         return;
     }
     Retarget();
+    NoteFallen();
     for (const CombatantState& foe : m_Enemies) {
         if (foe.Alive())
             return;
     }
-    if (!m_Enemies.empty())
+    if (!m_Enemies.empty()) {
         m_Result = BattleResult::Victory;
+        NoteVictoryHabits();
+    }
 }
 
 void Battle::AdvanceTurn()
@@ -1110,7 +1190,7 @@ bool Battle::CanPay(const CombatantState& who, const SkillDef& skill) const
     return skill.FocusCost <= pool;
 }
 
-bool Battle::Afflict(CombatantState& who, const StatusDef& status) const
+bool Battle::Afflict(CombatantState& who, const StatusDef& status)
 {
     if (m_Data != nullptr && ResistsStatus(who, status.Id, m_Data->GetStatuses()))
         return false;
@@ -1157,7 +1237,7 @@ void Battle::ApplyAlways(CombatantState& who, bool hero) const
     }
 }
 
-void Battle::RunTrigger(CombatantState& who, EffectTrigger trigger) const
+void Battle::RunTrigger(CombatantState& who, EffectTrigger trigger)
 {
     if (m_Data == nullptr)
         return;
@@ -1172,7 +1252,9 @@ void Battle::RunTrigger(CombatantState& who, EffectTrigger trigger) const
             } else if (effect.Op == EffectOp::GrantMana) {
                 GrantMana(who, effect.Amount.value_or(0));
             } else if (effect.Op == EffectOp::Heal) {
-                RestoreHp(who, effect.Power.value_or(0));
+                const i32 gained = RestoreHp(who, effect.Power.value_or(0));
+                if (gained > 0 && &who == &m_Player)
+                    RememberHabit(kHabitHealed, skill->Id, gained, skill->Tags);
             } else if (effect.Op == EffectOp::ApplyStatus && effect.Status.has_value()) {
                 const StatusDef* status = m_Data->FindStatus(*effect.Status);
                 if (status != nullptr)
@@ -1296,8 +1378,12 @@ Battle::HitLanded Battle::LandHit(CombatantState& attacker, CombatantState& defe
             attacker.Hp = 0;
     }
     if (&defender == &m_Player) {
-        if (blocked > 0)
+        if (raw > 0)
+            m_Attempted += raw;
+        if (blocked > 0) {
             RememberHabit(kHabitBlocked, m_GuardSkill, blocked, m_GuardTags);
+            m_Prevented += blocked;
+        }
         m_GuardSkill.clear();
         m_GuardTags.clear();
     }
@@ -1615,6 +1701,7 @@ void Battle::HoldVictory()
     for (CombatantState& foe : m_Enemies)
         foe.Hp = 0;
     m_Result = BattleResult::Victory;
+    NoteVictoryHabits();
 }
 
 FightSnapshot Battle::ExportFight()
@@ -1633,9 +1720,21 @@ FightSnapshot Battle::ExportFight()
     m_Turns->Capture(shot.Order, shot.OrderIndex);
     shot.Player = SnapOf(m_Player);
     shot.PlayerHurt = m_PlayerHurt;
+    shot.Prevented = m_Prevented;
+    shot.Attempted = m_Attempted;
+    shot.Dealt = m_Dealt;
+    shot.HeavyDealt = m_HeavyDealt;
+    shot.HeavyHits = m_HeavyHits;
+    shot.HeavyFight = m_HeavyFight;
+    shot.CursedKill = m_CursedKill;
+    shot.VictoryNoted = m_VictoryNoted;
+    shot.Habits = m_Habits;
     shot.Foes.reserve(m_Enemies.size());
-    for (const CombatantState& foe : m_Enemies)
-        shot.Foes.push_back(SnapOf(foe));
+    for (usize index = 0; index < m_Enemies.size(); ++index) {
+        CombatantSnapshot foe = SnapOf(m_Enemies[index]);
+        foe.FallenNoted = index < m_FallenNoted.size() && m_FallenNoted[index];
+        shot.Foes.push_back(std::move(foe));
+    }
     return shot;
 }
 
@@ -1682,6 +1781,18 @@ bool Battle::ImportFight(const FightSnapshot& shot, std::string& error)
     m_UpkeepDone = shot.UpkeepDone;
     m_TurnCount = shot.TurnCount < 0 ? 0 : shot.TurnCount;
     m_PlayerHurt = shot.PlayerHurt < 0 ? 0 : shot.PlayerHurt;
+    m_Prevented = shot.Prevented < 0 ? 0 : shot.Prevented;
+    m_Attempted = shot.Attempted < 0 ? 0 : shot.Attempted;
+    m_Dealt = shot.Dealt < 0 ? 0 : shot.Dealt;
+    m_HeavyDealt = shot.HeavyDealt < 0 ? 0 : shot.HeavyDealt;
+    m_HeavyHits = shot.HeavyHits < 0 ? 0 : shot.HeavyHits;
+    m_HeavyFight = shot.HeavyFight;
+    m_CursedKill = shot.CursedKill;
+    m_VictoryNoted = shot.VictoryNoted;
+    m_Habits = shot.Habits;
+    m_FallenNoted.assign(m_Enemies.size(), false);
+    for (usize index = 0; index < m_Enemies.size() && index < shot.Foes.size(); ++index)
+        m_FallenNoted[index] = shot.Foes[index].FallenNoted;
     m_Opening.clear();
     m_Turns->Place(shot.Order, shot.OrderIndex);
     FinishIfDead();
@@ -1874,6 +1985,8 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
     result.Accepted = true;
     result.SkillId = skill.Id;
     const bool hero = &user == &m_Player;
+    const bool castLow = hero && !skill.School.empty() && user.MaxHp > 0 &&
+                         static_cast<i64>(user.Hp) * 2 <= user.MaxHp;
     i32 userIndex = -1;
     if (!hero) {
         const i32 count = static_cast<i32>(m_Enemies.size());
@@ -1968,8 +2081,27 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                 if (percent != 0)
                     raw = ScalePercent(raw, 100 + percent);
                 const HitLanded landed = LandHit(user, foe, raw);
-                if (hero && !aim.Player && landed.Taken > 0)
-                    RememberHabit(kHabitDealt, skill.Id, landed.Taken, skill.Tags);
+                if (hero && !aim.Player && landed.Taken > 0) {
+                    std::vector<std::string> tags = skill.Tags;
+                    const bool crush = HasTag(skill.Tags, "crush");
+                    const i32 share = m_Data == nullptr
+                                          ? (crush ? 35 : 70)
+                                          : (crush ? m_Data->GetSystem().HeavyCrushPercent
+                                                   : m_Data->GetSystem().HeavyPercent);
+                    const bool heavy =
+                        foe.MaxHp > 0 && landed.Taken * 100 >= foe.MaxHp * share;
+                    if (heavy)
+                        tags.push_back("heavy");
+                    RememberHabit(kHabitDealt, skill.Id, landed.Taken, tags);
+                    m_Dealt += landed.Taken;
+                    if (heavy) {
+                        m_HeavyFight = true;
+                        m_HeavyDealt += landed.Taken;
+                        ++m_HeavyHits;
+                    }
+                    if (!foe.Alive() && HasTag(skill.Tags, "crush"))
+                        RememberHabit(kHabitFinisher, skill.Id, 1, {});
+                }
                 taken += landed.Taken;
                 reflected += landed.Reflected;
                 blows[slot].Taken += landed.Taken;
@@ -2065,8 +2197,9 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
                     for (const AimRef& aim : aims) {
                         if (!Afflict(Aimed(aim), *inflicted))
                             continue;
-                        if (hero)
+                        if (hero) {
                             RememberHabit(kHabitStatus, inflicted->Id, 1, {});
+                        }
                         NoteStatus(extra, skill.Name, inflicted->Name);
                     }
                 }
@@ -2207,6 +2340,20 @@ ActionResult Battle::Resolve(CombatantState& user, const SkillDef& skill)
     if (!phaseNote.empty()) {
         result.Text += " ";
         result.Text += phaseNote;
+    }
+
+    if (castLow) {
+        // Only an offensive spell that lands counts. A ward or a heal at low
+        // health is not a cast_low, even if the ward later prevents damage.
+        bool landed = taken > 0;
+        if (!landed) {
+            for (const HabitNote& note : m_Habits) {
+                if (note.Kind == kHabitStatus)
+                    landed = true;
+            }
+        }
+        if (landed)
+            RememberHabit(kHabitCastLow, skill.Id, 1, {});
     }
 
     FinishIfDead();

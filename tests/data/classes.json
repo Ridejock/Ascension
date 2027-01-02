@@ -27,12 +27,12 @@
         {
           "id": "field_mend",
           "skill": "shield_wall",
-          "deed": { "on": "tag", "tag": "heal", "atLeast": 4 }
+          "deed": { "on": "mark", "tag": "healed", "atLeast": 4 }
         },
         {
           "id": "wide_swing",
           "skill": "cleave",
-          "deed": { "on": "skill", "tag": "crush", "atLeast": 4 }
+          "deed": { "on": "mark", "tag": "heavy_crush", "atLeast": 4 }
         }
       ]
     },
@@ -84,7 +84,19 @@
       "evolvesFrom": "fighter",
       "evolveLevel": 5,
       "offer": "meld",
-      "meld": { "on": "tag", "tag": "heal", "atLeast": 8 },
+      "observed": "Where others sought victory through strength alone, you endured. You restored what was lost and held your ground.",
+      "meld": {
+        "all": [
+          { "on": "mark", "tag": "healed", "sum": true, "atLeast": 40 },
+          {
+            "any": [
+              { "on": "mark", "tag": "defensive_win", "atLeast": 2 },
+              { "on": "mark", "tag": "clutch", "atLeast": 1 },
+              { "on": "mark", "tag": "untouched", "atLeast": 2 }
+            ]
+          }
+        ]
+      },
       "bonus": { "will": 2, "defense": 2 },
       "growth": {
         "stamina": 2,

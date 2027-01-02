@@ -1193,8 +1193,13 @@ void TestVillageSense()
     Check(bram != nullptr && hunter.Spoken && hunter.TitleId == "beast_hunter" &&
               hunter.Line == bram->Sense.Lines[1].Line,
           "Bram uses the Beast Hunter line from his file");
+    HabitNote blow;
+    blow.Kind = std::string(kHabitDealt);
+    blow.Id = "heavy_blow";
+    blow.Amount = 18;
+    blow.Tags = {"crush", "heavy"};
     for (i32 n = 0; n < 6; ++n)
-        hero.NoteUse("heavy_blow");
+        hero.NoteHabit(blow);
     Check(hero.AcceptTitle("crusher", why), "Crusher can be owned");
     std::vector<std::string> crushFlags{HeardFlag("pell", "crusher")};
     pellRemark.Flags = crushFlags;

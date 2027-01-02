@@ -362,12 +362,7 @@ std::vector<std::string> Hero::ChoiceIds() const
     const ClassDef* klass = m_Data->FindClass(m_ClassId);
     if (klass == nullptr || klass->IsEvolution())
         return ids;
-    const i32 level = Level();
-    for (const ClassDef* evolution : m_Data->EvolutionsOf(m_ClassId)) {
-        if (evolution != nullptr && EvolutionOffered(m_System, *evolution, level))
-            ids.push_back(evolution->Id);
-    }
-    return ids;
+    return OfferedEvolutions(m_System, *m_Data, m_ClassId, Level());
 }
 
 bool Hero::Choose(std::string_view evolutionId, std::string& error)
